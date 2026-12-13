@@ -1,4 +1,4 @@
-# TzUtils
+![TzUtils for Blender](docs/banner.png)
 
 a collection of blender tools i use, you might find these helpful, you might not!
 
