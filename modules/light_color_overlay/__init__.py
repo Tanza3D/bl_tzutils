@@ -8,6 +8,8 @@ from gpu_extras.batch import batch_for_shader
 from mathutils import Vector
 import math
 
+from ...core import TzModule
+
 _handler = None
 
 def _circle_verts(segments=24):
@@ -117,9 +119,10 @@ def _draw():
 
 # --- lights list panel, since blender's outliner icons can't be tinted ---
 
-class TZ_OT_select_light(bpy.types.Operator):
-    bl_idname = "tz.select_light"
+class TZUTILS_OT_lights_select(bpy.types.Operator):
+    bl_idname = "tzutils.lights_select"
     bl_label = "Select Light"
+    bl_description = "select this light and make it active"
     bl_options = {'REGISTER', 'UNDO'}
 
     obj_name: bpy.props.StringProperty()
@@ -134,12 +137,16 @@ class TZ_OT_select_light(bpy.types.Operator):
         context.view_layer.objects.active = obj
         return {'FINISHED'}
 
-class TZ_PT_lights_list(bpy.types.Panel):
+class TZUTILS_PT_lights(bpy.types.Panel):
     bl_label = "Lights"
-    bl_idname = "TzUtils_PT_lights_list"
+    bl_idname = "TZUTILS_PT_lights"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = 'TzUtils'
+    bl_order = 0
+
+    def draw_header(self, context):
+        self.layout.label(text="", icon='LIGHT')
 
     def draw(self, context):
         layout = self.layout
@@ -152,12 +159,12 @@ class TZ_PT_lights_list(bpy.types.Panel):
         for obj in sorted(lights, key=lambda o: o.name):
             row = layout.row(align=True)
             row.prop(obj.data, "color", text="")
-            op = row.operator("tz.select_light", text=obj.name, icon='LIGHT_%s' % obj.data.type, emboss=(obj == context.active_object))
+            op = row.operator("tzutils.lights_select", text=obj.name, icon='LIGHT_%s' % obj.data.type, emboss=(obj == context.active_object))
             op.obj_name = obj.name
 
 classes = (
-    TZ_OT_select_light,
-    TZ_PT_lights_list,
+    TZUTILS_OT_lights_select,
+    TZUTILS_PT_lights,
 )
 
 def register():
@@ -177,3 +184,23 @@ def unregister():
             bpy.utils.unregister_class(cls)
         except RuntimeError:
             pass
+
+
+
+class LightColorOverlayModule(TzModule):
+    id = "light_color_overlay"
+    label = "Light Colour Overlay"
+    description = "draws each light in the viewport tinted to its real colour"
+    usage = (
+        "draws in the viewport automatically",
+        "sidebar > TzUtils > Lights lists every light, click one to select it",
+    )
+
+    def register(self):
+        register()
+
+    def unregister(self):
+        unregister()
+
+
+tz_module = LightColorOverlayModule

@@ -1,5 +1,7 @@
 import bpy
 
+from ...core import TzModule
+
 # what's on the "clipboard": (object name, modifier name)
 _clip = {"obj": None, "mod": None}
 
@@ -33,8 +35,8 @@ def copy_modifier(src, dst):
                 pass
 
 
-class TZ_OT_copy_modifier(bpy.types.Operator):
-    bl_idname = "tz.copy_modifier"
+class TZUTILS_OT_modifier_copy(bpy.types.Operator):
+    bl_idname = "tzutils.modifier_copy"
     bl_label = "Copy Modifier"
     bl_description = "Copy the active modifier"
     bl_options = {'REGISTER'}
@@ -52,8 +54,8 @@ class TZ_OT_copy_modifier(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class TZ_OT_paste_modifier(bpy.types.Operator):
-    bl_idname = "tz.paste_modifier"
+class TZUTILS_OT_modifier_paste(bpy.types.Operator):
+    bl_idname = "tzutils.modifier_paste"
     bl_label = "Paste Modifier"
     bl_description = "Paste the copied modifier onto all selected objects (added below the active modifier)"
     bl_options = {'REGISTER', 'UNDO'}
@@ -91,12 +93,12 @@ class TZ_OT_paste_modifier(bpy.types.Operator):
 
 def draw_buttons(self, context):
     row = self.layout.row(align=True)
-    row.operator("tz.copy_modifier", text="Copy", icon='COPYDOWN')
+    row.operator("tzutils.modifier_copy", text="Copy", icon='COPYDOWN')
     src = get_clip_mod()
-    row.operator("tz.paste_modifier", text=f"Paste {src.name}" if src else "Paste", icon='PASTEDOWN')
+    row.operator("tzutils.modifier_paste", text=f"Paste {src.name}" if src else "Paste", icon='PASTEDOWN')
 
 
-classes = (TZ_OT_copy_modifier, TZ_OT_paste_modifier)
+classes = (TZUTILS_OT_modifier_copy, TZUTILS_OT_modifier_paste)
 
 
 def register():
@@ -109,3 +111,22 @@ def unregister():
     bpy.types.DATA_PT_modifiers.remove(draw_buttons)
     for c in reversed(classes):
         bpy.utils.unregister_class(c)
+
+
+
+class ModifierClipboardModule(TzModule):
+    id = "modifier_clipboard"
+    label = "Modifier Clipboard"
+    description = "copy and paste single modifiers between objects"
+    usage = (
+        "Copy and Paste buttons at the top of Properties > Modifiers",
+    )
+
+    def register(self):
+        register()
+
+    def unregister(self):
+        unregister()
+
+
+tz_module = ModifierClipboardModule

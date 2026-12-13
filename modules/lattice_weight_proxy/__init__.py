@@ -1,6 +1,8 @@
 import bpy
 from bpy.props import BoolProperty
 
+from ...core import TzModule, draw_keymap_items
+
 PROXY_KEY = "tzu_lattice_src"
 
 addon_keymaps = []
@@ -149,9 +151,9 @@ def unweighted_points(lat_obj):
     return missing
 
 
-class TZU_OT_lattice_auto_weight(bpy.types.Operator):
-    bl_idname = "tzu.lattice_auto_weight"
-    bl_label = "[TZ] Lattice Auto Weight"
+class TZUTILS_OT_lattice_auto_weight(bpy.types.Operator):
+    bl_idname = "tzutils.lattice_auto_weight"
+    bl_label = "Lattice Auto Weight"
     bl_description = "Parent selected lattices to the active armature with automatic weights"
     bl_options = {'REGISTER', 'UNDO'}
 
@@ -191,15 +193,15 @@ class TZU_OT_lattice_auto_weight(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class TZU_MT_lattice_parent(bpy.types.Menu):
+class TZUTILS_MT_lattice_parent(bpy.types.Menu):
     bl_label = "Set Parent To"
-    bl_idname = "TZU_MT_lattice_parent"
+    bl_idname = "TZUTILS_MT_lattice_parent"
 
     def draw(self, context):
         layout = self.layout
         layout.operator_context = 'EXEC_DEFAULT'
 
-        layout.operator("tzu.lattice_auto_weight", icon='LATTICE_DATA')
+        layout.operator("tzutils.lattice_auto_weight", icon='LATTICE_DATA')
         layout.separator()
 
         layout.operator("object.parent_set", text="Object").type = 'OBJECT'
@@ -214,21 +216,22 @@ class TZU_MT_lattice_parent(bpy.types.Menu):
         layout.operator("object.parent_set", text="Bone").type = 'BONE'
 
 
-class TZU_OT_lattice_parent_menu(bpy.types.Operator):
-    bl_idname = "tzu.lattice_parent_menu"
+class TZUTILS_OT_lattice_parent_menu(bpy.types.Operator):
+    bl_idname = "tzutils.lattice_parent_menu"
     bl_label = "Parent (Lattice Aware)"
+    bl_description = "parent menu with the lattice auto weight option added"
     bl_options = {'INTERNAL'}
 
     def invoke(self, context, event):
         # only take over ctrl+p when a lattice is going onto an armature
-        if TZU_OT_lattice_auto_weight.poll(context):
-            bpy.ops.wm.call_menu(name=TZU_MT_lattice_parent.bl_idname)
+        if TZUTILS_OT_lattice_auto_weight.poll(context):
+            bpy.ops.wm.call_menu(name=TZUTILS_MT_lattice_parent.bl_idname)
             return {'FINISHED'}
         return {'PASS_THROUGH'}
 
 
-class TZU_OT_lattice_proxy_create(bpy.types.Operator):
-    bl_idname = "tzu.lattice_proxy_create"
+class TZUTILS_OT_lattice_proxy_create(bpy.types.Operator):
+    bl_idname = "tzutils.lattice_proxy_create"
     bl_label = "Create Weight Proxy"
     bl_description = "Make a paintable mesh with one vertex per lattice point"
     bl_options = {'REGISTER', 'UNDO'}
@@ -265,8 +268,8 @@ class TZU_OT_lattice_proxy_create(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class TZU_OT_lattice_proxy_apply(bpy.types.Operator):
-    bl_idname = "tzu.lattice_proxy_apply"
+class TZUTILS_OT_lattice_proxy_apply(bpy.types.Operator):
+    bl_idname = "tzutils.lattice_proxy_apply"
     bl_label = "Apply Weights to Lattice"
     bl_description = "Copy the proxy's vertex groups back onto its lattice"
     bl_options = {'REGISTER', 'UNDO'}
@@ -304,9 +307,9 @@ class TZU_OT_lattice_proxy_apply(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class TZU_PT_lattice_weights(bpy.types.Panel):
-    bl_label = "TZU/Lattice Weights"
-    bl_idname = "TZU_PT_lattice_weights"
+class TZUTILS_PT_lattice_weights(bpy.types.Panel):
+    bl_label = "Lattice Weights"
+    bl_idname = "TZUTILS_PT_lattice_weights"
     bl_space_type = 'PROPERTIES'
     bl_region_type = 'WINDOW'
     bl_context = "data"
@@ -323,25 +326,25 @@ class TZU_PT_lattice_weights(bpy.types.Panel):
         obj = context.object
 
         if obj.type == 'LATTICE':
-            layout.operator("tzu.lattice_proxy_create", icon='MESH_GRID')
+            layout.operator("tzutils.lattice_proxy_create", icon='MESH_GRID')
         else:
             src = obj.get(PROXY_KEY)
             layout.label(text=f"Proxy for {src.name if src else 'missing lattice'}", icon='LATTICE_DATA')
-            layout.operator("tzu.lattice_proxy_apply", icon='CHECKMARK')
+            layout.operator("tzutils.lattice_proxy_apply", icon='CHECKMARK')
 
 
 def parent_menu_entry(self, context):
     self.layout.separator()
-    self.layout.operator("tzu.lattice_auto_weight", icon='LATTICE_DATA')
+    self.layout.operator("tzutils.lattice_auto_weight", icon='LATTICE_DATA')
 
 
 classes = (
-    TZU_OT_lattice_auto_weight,
-    TZU_MT_lattice_parent,
-    TZU_OT_lattice_parent_menu,
-    TZU_OT_lattice_proxy_create,
-    TZU_OT_lattice_proxy_apply,
-    TZU_PT_lattice_weights,
+    TZUTILS_OT_lattice_auto_weight,
+    TZUTILS_MT_lattice_parent,
+    TZUTILS_OT_lattice_parent_menu,
+    TZUTILS_OT_lattice_proxy_create,
+    TZUTILS_OT_lattice_proxy_apply,
+    TZUTILS_PT_lattice_weights,
 )
 
 
@@ -354,7 +357,7 @@ def register():
     kc = bpy.context.window_manager.keyconfigs.addon
     if kc:
         km = kc.keymaps.new(name="Object Mode", space_type='EMPTY')
-        kmi = km.keymap_items.new(TZU_OT_lattice_parent_menu.bl_idname, 'P', 'PRESS', ctrl=True)
+        kmi = km.keymap_items.new(TZUTILS_OT_lattice_parent_menu.bl_idname, 'P', 'PRESS', ctrl=True)
         addon_keymaps.append((km, kmi))
 
 
@@ -373,3 +376,29 @@ def unregister():
             bpy.utils.unregister_class(cls)
         except RuntimeError:
             pass
+
+
+
+class LatticeWeightProxyModule(TzModule):
+    id = "lattice_weight_proxy"
+    label = "Lattice Weight Proxy"
+    description = "parent lattices to an armature with automatic weights"
+    usage = (
+        "select lattices then the armature, ctrl+P > Lattice Auto Weight",
+        "or Properties > Lattice Data > Lattice Weights to paint weights on a proxy mesh and apply them back",
+    )
+
+    def has_settings_ui(self):
+        return True
+
+    def draw_settings(self, layout, settings):
+        draw_keymap_items(layout, addon_keymaps)
+
+    def register(self):
+        register()
+
+    def unregister(self):
+        unregister()
+
+
+tz_module = LatticeWeightProxyModule

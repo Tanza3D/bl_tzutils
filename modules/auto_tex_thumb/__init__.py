@@ -1,4 +1,4 @@
-# only runs if the blend file is inside a folder named "chars_g"
+# only runs if the blend file is inside the folder set in the module settings
 # moves referenced/packed textures into a "textures" folder next to the blend,
 # and dumps a viewport screenshot next to the file on save
 
@@ -7,11 +7,40 @@ import os
 import shutil
 from bpy.app.handlers import persistent
 
-def is_in_chars_g_folder(blend_filepath):
+from ...core import TzModule, get_settings
+
+class TZUTILS_PG_auto_tex_settings(bpy.types.PropertyGroup):
+    folder_name: bpy.props.StringProperty(
+        name="Folder Name",
+        description="only runs on blend files inside a folder whose name contains this",
+        default="chars_g",
+    )
+    make_thumbnail: bpy.props.BoolProperty(
+        name="Save Thumbnail",
+        description="save a viewport screenshot next to the blend as blend_thumb.png",
+        default=True,
+    )
+    delete_unused: bpy.props.BoolProperty(
+        name="Delete Unused Textures",
+        description="remove files in the textures folder that nothing in the blend uses anymore",
+        default=True,
+    )
+    show_in_header: bpy.props.BoolProperty(
+        name="Show In Header",
+        description="show the gather textures button in the 3d viewport header",
+        default=True,
+    )
+
+
+def is_in_watched_folder(blend_filepath):
+    folder_name = get_settings("auto_tex_thumb").folder_name
+    if not folder_name:
+        return False
+
     folder_path = os.path.dirname(blend_filepath)
     while True:
         base = os.path.basename(folder_path)
-        if "chars_g" in base:
+        if folder_name in base:
             return True
         parent = os.path.dirname(folder_path)
         if parent == folder_path:
@@ -26,7 +55,7 @@ def is_in_textures_keep(filepath):
 
 def tz_copy_textures():
     blend = bpy.data.filepath
-    if not blend or not is_in_chars_g_folder(blend):
+    if not blend or not is_in_watched_folder(blend):
         return
 
     folder = os.path.dirname(blend)
@@ -77,7 +106,7 @@ def tz_copy_textures():
 
 def tz_delete_unused_textures():
     blend = bpy.data.filepath
-    if not blend or not is_in_chars_g_folder(blend):
+    if not blend or not is_in_watched_folder(blend):
         return
 
     folder = os.path.join(os.path.dirname(blend), "textures")
@@ -108,7 +137,7 @@ def tz_delete_unused_textures():
 
 def tz_make_thumb():
     blend = bpy.data.filepath
-    if not blend or not is_in_chars_g_folder(blend):
+    if not blend or not is_in_watched_folder(blend):
         return
 
     win = bpy.context.window
@@ -130,34 +159,44 @@ def tz_make_thumb():
         bpy.ops.screen.screenshot(filepath=out)
 
 
-class TZ_OT_copy_tex(bpy.types.Operator):
-    bl_idname = "tz.copy_textures"
-    bl_label = "copy textures"
+class TZUTILS_OT_auto_tex_gather(bpy.types.Operator):
+    bl_idname = "tzutils.auto_tex_gather"
+    bl_label = "Gather Textures"
+    bl_description = "gather textures into the textures folder now, same as what happens on save"
 
     def execute(self, context):
-        tz_delete_unused_textures()
+        settings = get_settings("auto_tex_thumb")
+        if settings.delete_unused:
+            tz_delete_unused_textures()
         tz_copy_textures()
-        tz_make_thumb()
+        if settings.make_thumbnail:
+            tz_make_thumb()
         return {'FINISHED'}
 
 
 @persistent
 def tz_save_handler(dummy):
     blend = bpy.data.filepath
-    if not blend or not is_in_chars_g_folder(blend):
+    if not blend or not is_in_watched_folder(blend):
         return
-    tz_delete_unused_textures()
+    settings = get_settings("auto_tex_thumb")
+    if settings.delete_unused:
+        tz_delete_unused_textures()
     tz_copy_textures()
-    tz_make_thumb()
+    if settings.make_thumbnail:
+        tz_make_thumb()
 
 
 def tz_draw_header(self, context):
+    if not get_settings("auto_tex_thumb").show_in_header:
+        return
+
     layout = self.layout
     layout.separator()
-    layout.operator("tz.copy_textures", text="", icon="FILE_REFRESH")
+    layout.operator("tzutils.auto_tex_gather", text="", icon="FILE_REFRESH")
 
 
-classes = (TZ_OT_copy_tex,)
+classes = (TZUTILS_OT_auto_tex_gather,)
 
 
 def register():
@@ -178,3 +217,25 @@ def unregister():
             bpy.utils.unregister_class(cls)
         except:
             print("eh")
+
+
+
+class AutoTexThumbModule(TzModule):
+    id = "auto_tex_thumb"
+    label = "Auto Texture Folder"
+    description = "on save, gathers textures into a textures folder and saves a viewport thumbnail"
+    usage = (
+        "only runs on blends inside a folder whose name contains the folder name below",
+        "anything inside a textures_keep folder is left alone",
+    )
+    default_enabled = False
+    settings = TZUTILS_PG_auto_tex_settings
+
+    def register(self):
+        register()
+
+    def unregister(self):
+        unregister()
+
+
+tz_module = AutoTexThumbModule

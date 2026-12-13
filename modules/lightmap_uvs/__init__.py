@@ -1,6 +1,8 @@
 import bpy
 from bpy.app.handlers import persistent
 
+from ...core import TzModule
+
 PROP = "tz_uvsModified"
 UV_NAME = "Lightmap"
 
@@ -54,8 +56,8 @@ def generate_lightmap_uv(obj):
     bpy.context.view_layer.objects.active = prev_active_obj
 
 
-class TzUtils_OT_update_lightmap_uvs(bpy.types.Operator):
-    bl_idname = "tzutils.update_lightmap_uvs"
+class TZUTILS_OT_lightmap_update(bpy.types.Operator):
+    bl_idname = "tzutils.lightmap_update"
     bl_label = "Update Lightmap UVs"
     bl_description = "Regenerate lightmap UVs for all dirty mesh objects in the file"
     bl_options = {'REGISTER', 'UNDO'}
@@ -119,8 +121,8 @@ class TzUtils_OT_update_lightmap_uvs(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class TzUtils_OT_force_lightmap_uvs(bpy.types.Operator):
-    bl_idname = "tzutils.force_lightmap_uvs"
+class TZUTILS_OT_lightmap_force_update(bpy.types.Operator):
+    bl_idname = "tzutils.lightmap_force_update"
     bl_label = "Force Update All"
     bl_description = "Mark all mesh objects as dirty and regenerate lightmap UVs"
     bl_options = {'REGISTER', 'UNDO'}
@@ -129,11 +131,11 @@ class TzUtils_OT_force_lightmap_uvs(bpy.types.Operator):
         for obj in bpy.data.objects:
             if obj.type == 'MESH':
                 mark_dirty(obj)
-        return bpy.ops.tzutils.update_lightmap_uvs()
+        return bpy.ops.tzutils.lightmap_update()
 
 
-class TzUtils_OT_unwrap_selected(bpy.types.Operator):
-    bl_idname = "tzutils.unwrap_selected"
+class TZUTILS_OT_lightmap_unwrap_selected(bpy.types.Operator):
+    bl_idname = "tzutils.lightmap_unwrap_selected"
     bl_label = "Unwrap Selected"
     bl_description = "Force-regenerate lightmap UVs for all selected mesh objects"
     bl_options = {'REGISTER', 'UNDO'}
@@ -160,19 +162,24 @@ class TzUtils_OT_unwrap_selected(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class TzUtils_PT_lightmap_uvs_panel(bpy.types.Panel):
+class TZUTILS_PT_lightmap_uvs(bpy.types.Panel):
     bl_label = "Lightmap UVs"
-    bl_idname = "TzUtils_PT_lightmap_uvs_panel"
+    bl_idname = "TZUTILS_PT_lightmap_uvs"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = 'TzUtils'
+    bl_order = 1
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw_header(self, context):
+        self.layout.label(text="", icon='UV')
 
     def draw(self, context):
         layout = self.layout
 
-        layout.operator("tzutils.update_lightmap_uvs", icon='UV')
-        layout.operator("tzutils.force_lightmap_uvs", icon='FILE_REFRESH')
-        layout.operator("tzutils.unwrap_selected", icon='UV_SYNC_SELECT')
+        layout.operator("tzutils.lightmap_update", icon='UV')
+        layout.operator("tzutils.lightmap_force_update", icon='FILE_REFRESH')
+        layout.operator("tzutils.lightmap_unwrap_selected", icon='UV_SYNC_SELECT')
 
         obj = context.active_object
         if obj and obj.type == 'MESH':
@@ -182,9 +189,6 @@ class TzUtils_PT_lightmap_uvs_panel(bpy.types.Panel):
                 text=f"{obj.name}: {'needs update' if dirty else 'clean'}",
                 icon='ERROR' if dirty else 'CHECKMARK'
             )
-
-
-_tracked_hashes = {}
 
 
 @persistent
@@ -200,19 +204,18 @@ def _on_depsgraph_update(scene, depsgraph):
             continue
         if not update.is_updated_geometry:
             continue
+        if obj.library is not None:
+            continue
+        if is_dirty(obj):
+            continue
         mark_dirty(obj)
 
 
-@persistent
-def _on_load_post(dummy):
-    _tracked_hashes.clear()
-
-
 classes = (
-    TzUtils_OT_update_lightmap_uvs,
-    TzUtils_OT_force_lightmap_uvs,
-    TzUtils_OT_unwrap_selected,
-    TzUtils_PT_lightmap_uvs_panel,
+    TZUTILS_OT_lightmap_update,
+    TZUTILS_OT_lightmap_force_update,
+    TZUTILS_OT_lightmap_unwrap_selected,
+    TZUTILS_PT_lightmap_uvs,
 )
 
 
@@ -222,18 +225,34 @@ def register():
 
     if _on_depsgraph_update not in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.append(_on_depsgraph_update)
-    if _on_load_post not in bpy.app.handlers.load_post:
-        bpy.app.handlers.load_post.append(_on_load_post)
 
 
 def unregister():
     if _on_depsgraph_update in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.remove(_on_depsgraph_update)
-    if _on_load_post in bpy.app.handlers.load_post:
-        bpy.app.handlers.load_post.remove(_on_load_post)
 
     for cls in reversed(classes):
         try:
             bpy.utils.unregister_class(cls)
         except RuntimeError:
             pass
+
+
+
+class LightmapUvsModule(TzModule):
+    id = "lightmap_uvs"
+    label = "Lightmap UVs"
+    description = "keeps a Lightmap uv map up to date on changed meshes"
+    usage = (
+        "meshes are marked dirty when their geometry changes",
+        "sidebar > TzUtils > Lightmap UVs to regenerate the Lightmap uv map on dirty meshes",
+    )
+
+    def register(self):
+        register()
+
+    def unregister(self):
+        unregister()
+
+
+tz_module = LightmapUvsModule

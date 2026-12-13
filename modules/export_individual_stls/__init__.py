@@ -4,6 +4,8 @@ import os
 import shutil
 from datetime import datetime
 
+from ...core import TzModule
+
 
 def _find_layer_collection(layer_col, target_name):
     if layer_col.collection.name == target_name:
@@ -35,18 +37,18 @@ def _get_object_collection_name(obj):
     return None
 
 
-class TzUtils_OT_export_individual_stls(bpy.types.Operator):
+class TZUTILS_OT_stl_export_individual(bpy.types.Operator):
     """Export all visible objects as individual STL files"""
-    bl_idname = "export_mesh.tz_individual_stls"
+    bl_idname = "tzutils.stl_export_individual"
     bl_label = "Export Individual STLs"
     bl_description = "Export all visible mesh objects as individual STL files into timestamped folders"
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
-        blend_path = bpy.path.abspath("//")
-        if not blend_path:
+        if not bpy.data.filepath:
             self.report({'ERROR'}, "Save your .blend file first!")
             return {'CANCELLED'}
+        blend_path = bpy.path.abspath("//")
 
         timestamp = datetime.now().strftime("%y-%m-%d_%H-%M")
         base_export_path = os.path.join(blend_path, "exports", timestamp)
@@ -139,31 +141,36 @@ class TzUtils_OT_export_individual_stls(bpy.types.Operator):
         self.report(
             {'INFO'},
             f"Exported {exported_count} STLs (skipped {skipped_hidden} hidden, "
-            f"{skipped_excluded} in excluded collections, {skipped_nx} NX_) "
+            f"{skipped_excluded} in excluded collections, {skipped_nx} NX) "
             f"to exports/{timestamp}/ and exports/latest/"
         )
         return {'FINISHED'}
 
 
 def menu_func_export(self, context):
-    self.layout.operator(TzUtils_OT_export_individual_stls.bl_idname, text="Export Individual STLs")
+    self.layout.operator(TZUTILS_OT_stl_export_individual.bl_idname, text="Export Individual STLs")
 
 
-class TzUtils_PT_export_individual_stls(bpy.types.Panel):
+class TZUTILS_PT_stl_export(bpy.types.Panel):
     bl_label = "Export Individual STLs"
-    bl_idname = "TzUtils_PT_export_individual_stls"
+    bl_idname = "TZUTILS_PT_stl_export"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = 'TzUtils'
+    bl_order = 5
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw_header(self, context):
+        self.layout.label(text="", icon='MESH_DATA')
 
     def draw(self, context):
         layout = self.layout
-        layout.operator(TzUtils_OT_export_individual_stls.bl_idname, text="Export STLs", icon='EXPORT')
+        layout.operator(TZUTILS_OT_stl_export_individual.bl_idname, text="Export STLs", icon='EXPORT')
 
 
 classes = (
-    TzUtils_OT_export_individual_stls,
-    TzUtils_PT_export_individual_stls,
+    TZUTILS_OT_stl_export_individual,
+    TZUTILS_PT_stl_export,
 )
 
 
@@ -180,3 +187,23 @@ def unregister():
             bpy.utils.unregister_class(cls)
         except RuntimeError:
             pass
+
+
+
+class ExportIndividualStlsModule(TzModule):
+    id = "export_individual_stls"
+    label = "Export Individual STLs"
+    description = "every visible mesh as its own stl in a timestamped folder"
+    usage = (
+        "File > Export > Export Individual STLs, or sidebar > TzUtils",
+        "only visible meshes are exported",
+    )
+
+    def register(self):
+        register()
+
+    def unregister(self):
+        unregister()
+
+
+tz_module = ExportIndividualStlsModule

@@ -3,6 +3,8 @@ import bmesh
 import math
 import random
 
+from ...core import TzModule
+
 COLOR_NAME = "GlassRandom"
 
 
@@ -126,8 +128,8 @@ def fit_island(island, uv_layer, straighten):
             luv.uv.y = 0
 
 
-class UV_OT_tz_glass_uvs(bpy.types.Operator):
-    bl_idname = "uv.tz_glass_uvs"
+class TZUTILS_OT_glass_uvs_fit_islands(bpy.types.Operator):
+    bl_idname = "tzutils.glass_uvs_fit_islands"
     bl_label = "Fit Islands To 0-1"
     bl_description = "Stretch each selected uv island to fill the full 0-1 square (for glass panes)"
     bl_options = {'REGISTER', 'UNDO'}
@@ -203,11 +205,11 @@ class UV_OT_tz_glass_uvs(bpy.types.Operator):
 
 def menu_func(self, context):
     self.layout.separator()
-    self.layout.operator(UV_OT_tz_glass_uvs.bl_idname, text="Fit Islands To 0-1 (Glass)")
+    self.layout.operator(TZUTILS_OT_glass_uvs_fit_islands.bl_idname, text="Fit Islands To 0-1")
 
 
 def register():
-    bpy.utils.register_class(UV_OT_tz_glass_uvs)
+    bpy.utils.register_class(TZUTILS_OT_glass_uvs_fit_islands)
     bpy.types.IMAGE_MT_uvs.append(menu_func)
     bpy.types.VIEW3D_MT_uv_map.append(menu_func)
 
@@ -215,4 +217,23 @@ def register():
 def unregister():
     bpy.types.VIEW3D_MT_uv_map.remove(menu_func)
     bpy.types.IMAGE_MT_uvs.remove(menu_func)
-    bpy.utils.unregister_class(UV_OT_tz_glass_uvs)
+    bpy.utils.unregister_class(TZUTILS_OT_glass_uvs_fit_islands)
+
+
+
+class GlassUvsModule(TzModule):
+    id = "glass_uvs"
+    label = "Glass UVs"
+    description = "fit uv islands to 0-1 for glass panes"
+    usage = (
+        "UV menu in the uv editor or the 3d viewport, with faces selected",
+    )
+
+    def register(self):
+        register()
+
+    def unregister(self):
+        unregister()
+
+
+tz_module = GlassUvsModule

@@ -5,6 +5,8 @@
 import bpy
 from bpy.app.handlers import persistent
 
+from ...core import TzModule
+
 # ---------- UTILS ----------
 def update_auto_hide_layer(layer_coll):
     coll = layer_coll.collection
@@ -20,9 +22,10 @@ def apply_auto_hide_layer(layer_coll):
         apply_auto_hide_layer(child)
 
 # ---------- OPERATOR ----------
-class TZ_OT_apply_auto_hide(bpy.types.Operator):
-    bl_idname = "tz.apply_auto_hide"
+class TZUTILS_OT_asset_visibility_apply(bpy.types.Operator):
+    bl_idname = "tzutils.asset_visibility_apply"
     bl_label = "Apply Auto Hide to This Collection"
+    bl_description = "exclude this collection and its children again where they were excluded when the file was saved"
 
     # property to store passed LayerCollection
     layer_collection: bpy.props.StringProperty()
@@ -44,7 +47,7 @@ def outliner_menu(self, context):
         return
     path = get_layer_collection_path(lc)
     self.layout.operator(
-        TZ_OT_apply_auto_hide.bl_idname,
+        TZUTILS_OT_asset_visibility_apply.bl_idname,
         text="Apply Auto Hide"
     ).layer_collection = path
 
@@ -73,15 +76,19 @@ def on_save(dummy):
     update_auto_hide_layer(lc)
     print("asset_visibility_handler: auto_hide updated on save")
 
+def is_our_handler(h):
+    # catches the copy left behind by a reload, which isn't the same function object
+    return getattr(h, "__name__", "") == "on_save" and getattr(h, "__module__", "") == __name__
+
 # ---------- REGISTER ----------
-classes = (TZ_OT_apply_auto_hide,)
+classes = (TZUTILS_OT_asset_visibility_apply,)
 
 def register():
     for cls in classes:
         bpy.utils.register_class(cls)
     bpy.types.OUTLINER_MT_collection.append(outliner_menu)
 
-    bpy.app.handlers.save_pre[:] = [h for h in bpy.app.handlers.save_pre if getattr(h, "__name__", "") != "on_save"]
+    bpy.app.handlers.save_pre[:] = [h for h in bpy.app.handlers.save_pre if not is_our_handler(h)]
     bpy.app.handlers.save_pre.append(on_save)
     print("asset_visibility_handler registered")
 
@@ -91,3 +98,23 @@ def unregister():
     bpy.types.OUTLINER_MT_collection.remove(outliner_menu)
     bpy.app.handlers.save_pre[:] = [h for h in bpy.app.handlers.save_pre if h != on_save]
     print("asset_visibility_handler unregistered")
+
+
+
+class AssetVisibilityHandlerModule(TzModule):
+    id = "asset_visibility_handler"
+    label = "Asset Visibility"
+    description = "remembers which collections are excluded so appended assets can re-apply it"
+    usage = (
+        "saves each collection's exclude state whenever you save",
+        "after appending, right-click the collection in the outliner > Apply Auto Hide",
+    )
+
+    def register(self):
+        register()
+
+    def unregister(self):
+        unregister()
+
+
+tz_module = AssetVisibilityHandlerModule

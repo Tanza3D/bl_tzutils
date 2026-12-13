@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import tempfile
 
+from ...core import TzModule, get_settings
+
 
 def copy_png_to_clipboard(path):
     with open(path, "rb") as f:
@@ -82,10 +84,14 @@ def load_png(path):
     return pixels.reshape(h, w, 4)
 
 
-class TZ_OT_copy_viewport(bpy.types.Operator):
-    bl_idname = "tz.copy_viewport"
+class TZUTILS_OT_clipboard_copy_viewport(bpy.types.Operator):
+    bl_idname = "tzutils.clipboard_copy_viewport"
     bl_label = "Copy Viewport"
     bl_description = "Copy exactly what the viewport shows (cycles too) with transparency, no re-render"
+
+    @classmethod
+    def poll(cls, context):
+        return context.area is not None and context.area.type == 'VIEW_3D'
 
     def execute(self, context):
         window = context.window
@@ -158,7 +164,12 @@ class TZ_OT_copy_viewport(bpy.types.Operator):
 
         def run_next():
             fn = steps.pop(0)
-            fn()
+            try:
+                fn()
+            except Exception as e:
+                restore()
+                print(f"tz: viewport grab failed: {e}")
+                return None
             if steps:
                 return 0.05
             return None
@@ -168,7 +179,6 @@ class TZ_OT_copy_viewport(bpy.types.Operator):
             white = load_png(white_path)
 
             # area screenshot includes the header strip etc, line it up with the region
-            ah = black.shape[0]
             oy = region.y - area.y
             ox = region.x - area.x
             black = black[oy:oy + region.height, ox:ox + region.width]
@@ -204,8 +214,8 @@ class TZ_OT_copy_viewport(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class TZ_OT_copy_render(bpy.types.Operator):
-    bl_idname = "tz.copy_render"
+class TZUTILS_OT_clipboard_copy_render(bpy.types.Operator):
+    bl_idname = "tzutils.clipboard_copy_render"
     bl_label = "Copy Render"
     bl_description = "Copy the last render result to the clipboard"
 
@@ -223,21 +233,35 @@ class TZ_OT_copy_render(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class TZUTILS_PG_clipboard_shot_settings(bpy.types.PropertyGroup):
+    show_in_header: bpy.props.BoolProperty(
+        name="Show In Header",
+        description="show the copy buttons in the 3d viewport and image editor headers",
+        default=True,
+    )
+
+
 def draw_viewport_button(self, context):
+    if not get_settings("clipboard_shot").show_in_header:
+        return
+
     row = self.layout.row(align=True)
-    row.operator("tz.copy_viewport", text="", icon='RESTRICT_VIEW_OFF')
-    row.operator("tz.copy_render", text="", icon='RENDER_STILL')
+    row.operator("tzutils.clipboard_copy_viewport", text="", icon='RESTRICT_VIEW_OFF')
+    row.operator("tzutils.clipboard_copy_render", text="", icon='RENDER_STILL')
 
 
 def draw_image_button(self, context):
+    if not get_settings("clipboard_shot").show_in_header:
+        return
+
     image = context.space_data.image
     if image and image.type == 'RENDER_RESULT':
-        self.layout.operator("tz.copy_render", text="Copy", icon='COPYDOWN')
+        self.layout.operator("tzutils.clipboard_copy_render", text="Copy", icon='COPYDOWN')
 
 
 classes = (
-    TZ_OT_copy_viewport,
-    TZ_OT_copy_render,
+    TZUTILS_OT_clipboard_copy_viewport,
+    TZUTILS_OT_clipboard_copy_render,
 )
 
 
@@ -253,3 +277,24 @@ def unregister():
     bpy.types.IMAGE_HT_header.remove(draw_image_button)
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)
+
+
+
+class ClipboardShotModule(TzModule):
+    id = "clipboard_shot"
+    label = "Clipboard Shot"
+    description = "copy the viewport or render straight to the clipboard"
+    usage = (
+        "buttons in the 3d viewport header copy the viewport or the last render",
+        "a Copy button also shows in the image editor on render results. needs wl-copy or xclip",
+    )
+    settings = TZUTILS_PG_clipboard_shot_settings
+
+    def register(self):
+        register()
+
+    def unregister(self):
+        unregister()
+
+
+tz_module = ClipboardShotModule

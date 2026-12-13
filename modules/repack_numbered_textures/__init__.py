@@ -1,9 +1,24 @@
 import bpy
 import os
 
+from ...core import TzModule
 
-class OT_RepackNumberedTextures(bpy.types.Operator):
-    bl_idname = "tz.repack_numbered_textures"
+
+FORMAT_EXTS = {
+    "PNG": ".png",
+    "JPEG": ".jpg",
+    "TARGA": ".tga",
+    "TARGA_RAW": ".tga",
+    "OPEN_EXR": ".exr",
+    "OPEN_EXR_MULTILAYER": ".exr",
+    "HDR": ".hdr",
+    "TIFF": ".tif",
+    "BMP": ".bmp",
+}
+
+
+class TZUTILS_OT_repack_numbered_textures(bpy.types.Operator):
+    bl_idname = "tzutils.repack_numbered_textures"
     bl_label = "Repack Textures as Numbered"
     bl_description = "Pack all textures, then unpack them to numbered filenames (001.png, 002.png, ...)"
 
@@ -58,9 +73,11 @@ class OT_RepackNumberedTextures(bpy.types.Operator):
             if img.library:
                 continue  # skip linked images — they're read-only
 
-            _, ext = os.path.splitext(img.name)
-            if not ext or ext.lower() not in valid_exts:
-                ext = ".png"
+            ext = FORMAT_EXTS.get(img.file_format)
+            if ext is None:
+                _, ext = os.path.splitext(img.name)
+                if not ext or ext.lower() not in valid_exts:
+                    ext = ".png"
 
             numbered_name = f"{self.prefix}{counter:03d}{ext}"
             dest_path = os.path.join(output_dir, numbered_name)
@@ -86,12 +103,12 @@ class OT_RepackNumberedTextures(bpy.types.Operator):
 def menu_draw(self, context):
     self.layout.separator()
     self.layout.operator(
-        OT_RepackNumberedTextures.bl_idname,
+        TZUTILS_OT_repack_numbered_textures.bl_idname,
         icon='IMAGE_DATA',
     )
 
 
-classes = (OT_RepackNumberedTextures,)
+classes = (TZUTILS_OT_repack_numbered_textures,)
 
 
 def register():
@@ -107,3 +124,22 @@ def unregister():
             bpy.utils.unregister_class(cls)
         except Exception as e:
             print(f"failed to unregister {cls}: {e}")
+
+
+
+class RepackNumberedTexturesModule(TzModule):
+    id = "repack_numbered_textures"
+    label = "Repack Numbered Textures"
+    description = "unpack every texture to numbered filenames"
+    usage = (
+        "File > External Data > Repack Textures as Numbered",
+    )
+
+    def register(self):
+        register()
+
+    def unregister(self):
+        unregister()
+
+
+tz_module = RepackNumberedTexturesModule

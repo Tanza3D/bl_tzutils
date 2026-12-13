@@ -3,10 +3,12 @@ import bpy
 import os
 import numpy as np
 
-from . import lightmap_uvs
+from .. import lightmap_uvs
+
+from ...core import TzModule
 
 
-class TzExportObjectSettings(bpy.types.PropertyGroup):
+class TZUTILS_PG_fbx_object_settings(bpy.types.PropertyGroup):
     skip_export: bpy.props.BoolProperty(
         name="Skip Export",
         description="Exclude this object from the FBX export",
@@ -24,9 +26,9 @@ class TzExportObjectSettings(bpy.types.PropertyGroup):
     )
 
 
-class PT_TzExportObjectPanel(bpy.types.Panel):
-    bl_label = "TzUtils Export"
-    bl_idname = "TzUtils_PT_object_export"
+class TZUTILS_PT_fbx_object(bpy.types.Panel):
+    bl_label = "FBX Export"
+    bl_idname = "TZUTILS_PT_fbx_object"
     bl_space_type = 'PROPERTIES'
     bl_region_type = 'WINDOW'
     bl_context = 'object'
@@ -141,9 +143,10 @@ def _eligible_meshes(context, excluded_collections, visible_names):
         yield obj
 
 
-class OT_CustomFBXExporter(bpy.types.Operator):
-    bl_idname = "export_scene.custom_fbx"
+class TZUTILS_OT_fbx_export(bpy.types.Operator):
+    bl_idname = "tzutils.fbx_export"
     bl_label = "Custom FBX Export"
+    bl_description = "save, then export the visible meshes to an fbx next to the blend with extra uv maps and materials stripped"
 
     def execute(self, context):
         blend_path = bpy.data.filepath
@@ -230,8 +233,8 @@ class OT_CustomFBXExporter(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class OT_CustomFBXExporterWorld(bpy.types.Operator):
-    bl_idname = "export_scene.custom_fbx_world"
+class TZUTILS_OT_fbx_export_world(bpy.types.Operator):
+    bl_idname = "tzutils.fbx_export_world"
     bl_label = "Custom FBX Export World"
     bl_description = "Apply modifiers, regenerate lightmap UVs for solidify objects, export FBX"
 
@@ -321,22 +324,27 @@ class OT_CustomFBXExporterWorld(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class PT_CustomExporterPanel(bpy.types.Panel):
+class TZUTILS_PT_fbx_export(bpy.types.Panel):
     bl_label = "Custom FBX Export"
-    bl_idname = "TzUtils_PT_custom_exporter"
+    bl_idname = "TZUTILS_PT_fbx_export"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = 'TzUtils'
+    bl_order = 3
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw_header(self, context):
+        self.layout.label(text="", icon='EXPORT')
 
     def draw(self, context):
         layout = self.layout
 
         box = layout.box()
-        box.label(text="⚠ This will save your file before exporting", icon='ERROR')
+        box.label(text="This will save your file before exporting", icon='ERROR')
 
-        layout.operator("export_scene.custom_fbx")
+        layout.operator("tzutils.fbx_export")
         layout.separator()
-        layout.operator("export_scene.custom_fbx_world")
+        layout.operator("tzutils.fbx_export_world")
 
         obj = context.object
         if obj and obj.type == 'MESH':
@@ -351,18 +359,18 @@ class PT_CustomExporterPanel(bpy.types.Panel):
 
 
 classes = (
-    TzExportObjectSettings,
-    PT_TzExportObjectPanel,
-    OT_CustomFBXExporter,
-    OT_CustomFBXExporterWorld,
-    PT_CustomExporterPanel,
+    TZUTILS_PG_fbx_object_settings,
+    TZUTILS_PT_fbx_object,
+    TZUTILS_OT_fbx_export,
+    TZUTILS_OT_fbx_export_world,
+    TZUTILS_PT_fbx_export,
 )
 
 
 def register():
     for cls in classes:
         bpy.utils.register_class(cls)
-    bpy.types.Object.tz_export = bpy.props.PointerProperty(type=TzExportObjectSettings)
+    bpy.types.Object.tz_export = bpy.props.PointerProperty(type=TZUTILS_PG_fbx_object_settings)
 
 
 def unregister():
@@ -375,3 +383,23 @@ def unregister():
             bpy.utils.unregister_class(cls)
     except Exception:
         print("eh")
+
+
+
+class CustomFbxExporterModule(TzModule):
+    id = "custom_fbx_exporter"
+    label = "Custom FBX Exporter"
+    description = "vrchat-style fbx export: strips extra uv maps and materials, saves next to the blend"
+    usage = (
+        "sidebar > TzUtils > FBX Export, per-object options in Properties > Object",
+        "keeps only Oven, automap and KP_ uv maps. EXCLUDE_ and KP_ objects are skipped",
+    )
+
+    def register(self):
+        register()
+
+    def unregister(self):
+        unregister()
+
+
+tz_module = CustomFbxExporterModule

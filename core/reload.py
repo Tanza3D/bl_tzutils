@@ -3,7 +3,7 @@ import importlib
 import sys
 
 def _do_reload():
-    modname = "TzUtils"
+    modname = __package__.split(".")[0]
     if modname not in sys.modules:
         print("TzUtils module not found.")
         return
@@ -16,8 +16,8 @@ def _do_reload():
     except Exception as e:
         print(f"Failed to reload TzUtils: {e}")
 
-class TzUtils_OT_reload_addon(bpy.types.Operator):
-    bl_idname = "tzutils.reload_addon"
+class TZUTILS_OT_dev_reload(bpy.types.Operator):
+    bl_idname = "tzutils.dev_reload"
     bl_label = "Reload TzUtils"
     bl_description = "reload the addon!"
 
@@ -28,20 +28,8 @@ class TzUtils_OT_reload_addon(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class TzUtils_PT_reload_panel(bpy.types.Panel):
-    bl_label = "TzUtils Dev"
-    bl_idname = "TzUtils_PT_reload_panel"
-    bl_space_type = 'VIEW_3D'
-    bl_region_type = 'UI'
-    bl_category = 'TzUtils'
-
-    def draw(self, context):
-        layout = self.layout
-        layout.operator("tzutils.reload_addon", icon='FILE_REFRESH')
-
 classes = (
-    TzUtils_OT_reload_addon,
-    TzUtils_PT_reload_panel,
+    TZUTILS_OT_dev_reload,
 )
 
 def register():

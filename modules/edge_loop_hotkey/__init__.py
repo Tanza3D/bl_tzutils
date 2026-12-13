@@ -1,5 +1,7 @@
 import bpy
 
+from ...core import TzModule, draw_keymap_items
+
 addon_keymaps = []
 
 def register():
@@ -19,3 +21,28 @@ def unregister():
     for km, kmi in addon_keymaps:
         km.keymap_items.remove(kmi)
     addon_keymaps.clear()
+
+
+
+class EdgeLoopHotkeyModule(TzModule):
+    id = "edge_loop_hotkey"
+    label = "Edge Loop Hotkey"
+    description = "ctrl+shift+L selects edge loops, add alt for rings"
+    usage = (
+        "works in mesh edit mode, rebind or untick the hotkeys below",
+    )
+
+    def has_settings_ui(self):
+        return True
+
+    def draw_settings(self, layout, settings):
+        draw_keymap_items(layout, addon_keymaps)
+
+    def register(self):
+        register()
+
+    def unregister(self):
+        unregister()
+
+
+tz_module = EdgeLoopHotkeyModule

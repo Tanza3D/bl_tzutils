@@ -1,17 +1,120 @@
-# Collection of Blender scripts Iuse
-you might find these helpful, you might not!
+# TzUtils
 
-## quick_vertex_groups
-Available under the vertex groups area in Data (properties panel) - allows for setting, removing, or deleting vertex groups by regex.
+a collection of blender tools i use, you might find these helpful, you might not!
 
-## interpolation_toggle
-Quick default interpolation toggle above timeline so new keyframes can be changed quickly
+## installing
 
-## custom_fbx_importer
-Custom fbx importer, intended for use alongside VRChat
-When exporting this will:
-- Remove all UV maps apart from maps called "Oven" (for texture bakes) and any which are prefixed with "KP_" (keep)
-- Remove all materials (do them in unity)
-- Save to the same folder as your blend file, with the same name as your blend file
+drop the `TzUtils` folder into your blender addons folder and enable it in Preferences > Add-ons.
+every tool is its own module that can be switched on or off under the addon's preferences, and any settings a module has show up underneath it once it's on.
 
-The intent for this is that you can quickly iterate on your mesh, materials, and textures, without having to constantly delete uv maps or set your baking output to the main one and without having to mess with materials.
+## modules
+
+### Asset Visibility
+remembers which collections are excluded so appended assets can re-apply it
+
+- saves each collection's exclude state whenever you save
+- after appending, right-click the collection in the outliner > Apply Auto Hide
+
+### Auto Texture Folder
+on save, gathers textures into a textures folder and saves a viewport thumbnail *(off by default)*
+
+- only runs on blends inside a folder whose name contains the folder name set in its settings (chars_g by default)
+- anything inside a textures_keep folder is left alone
+
+### Clipboard Shot
+copy the viewport or render straight to the clipboard
+
+- buttons in the 3d viewport header copy the viewport or the last render
+- a Copy button also shows in the image editor on render results. needs wl-copy or xclip
+
+### Custom FBX Exporter
+vrchat-style fbx export: strips extra uv maps and materials, saves next to the blend
+
+- sidebar > TzUtils > FBX Export, per-object options in Properties > Object
+- keeps only Oven, automap and KP_ uv maps. EXCLUDE_ and KP_ objects are skipped
+
+### Edge Loop Hotkey
+ctrl+shift+L selects edge loops, add alt for rings
+
+- works in mesh edit mode, the hotkeys can be rebound or turned off in its settings
+
+### Export Individual STLs
+every visible mesh as its own stl in a timestamped folder
+
+- File > Export > Export Individual STLs, or sidebar > TzUtils
+- only visible meshes are exported
+
+### FBX Export V2
+fbx export with collections as empties and per-object settings that fall back to scene ones
+
+- sidebar > TzUtils > FBX Export V2, World and Avatar load the old exporters' behaviour
+- per object: Scene, On or Off for each option, v1 flags carry over the first time
+- EXCLUDE_ objects are skipped, KP_ objects go out untouched
+
+### Glass UVs
+fit uv islands to 0-1 for glass panes
+
+- UV menu in the uv editor or the 3d viewport, with faces selected
+
+### Interpolation Toggle
+default keyframe interpolation switch above the timeline
+
+- dropdown in the dope sheet, graph editor and nla headers
+- sets blender's default interpolation for new keyframes
+
+### Lattice Weight Proxy
+parent lattices to an armature with automatic weights
+
+- select lattices then the armature, ctrl+P > Lattice Auto Weight
+- or Properties > Lattice Data > Lattice Weights to paint weights on a proxy mesh and apply them back
+
+### Light Colour Overlay
+draws each light in the viewport tinted to its real colour
+
+- draws in the viewport automatically
+- sidebar > TzUtils > Lights lists every light, click one to select it
+
+### Lightmap UVs
+keeps a Lightmap uv map up to date on changed meshes
+
+- meshes are marked dirty when their geometry changes
+- sidebar > TzUtils > Lightmap UVs to regenerate the Lightmap uv map on dirty meshes
+
+### Mixamo Retarget
+retargets mixamo animations onto your own rig, fingers included
+
+- Properties > Armature Data > Mixamo Retarget, with your rig active
+- set a source rig file, guess the bone map, tweak it, then hit Retarget Animation
+
+### Modifier Clipboard
+copy and paste single modifiers between objects
+
+- Copy and Paste buttons at the top of Properties > Modifiers
+
+### No Seam Unwrap
+unwrap that ignores existing seams
+
+- 3d viewport > UV menu (U) in edit mode. this clears the mesh's seams
+
+### Quick Vertex Groups
+set, remove or delete vertex groups by regex
+
+- Properties > Mesh Data > Vertex Groups > Quick Vertex Groups
+- add regex patterns, then delete, set or remove weights on every matching group
+
+### Repack Numbered Textures
+unpack every texture to numbered filenames
+
+- File > External Data > Repack Textures as Numbered
+
+### Rigify Regenerate
+one-click rig regenerate button in the viewport header
+
+- button in the 3d viewport header while a rigify metarig is active
+
+### UV Grid Preview
+previews a uv map as a checker grid on every material
+
+- sidebar > TzUtils > UV Grid Preview to toggle it on and off
+- pick the uv map by slot or by a name regex, red means an object doesn't have it
+

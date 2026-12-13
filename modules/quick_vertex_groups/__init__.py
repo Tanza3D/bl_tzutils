@@ -2,12 +2,14 @@ import bpy
 import re
 from bpy.props import StringProperty, FloatProperty, BoolProperty, PointerProperty, CollectionProperty, IntProperty
 
-class QVG_Pattern(bpy.types.PropertyGroup):
+from ...core import TzModule
+
+class TZUTILS_PG_qvg_pattern(bpy.types.PropertyGroup):
     pattern: StringProperty(name="Pattern", default=".*")
 
 
-class QVG_Settings(bpy.types.PropertyGroup):
-    patterns: CollectionProperty(type=QVG_Pattern)
+class TZUTILS_PG_qvg_settings(bpy.types.PropertyGroup):
+    patterns: CollectionProperty(type=TZUTILS_PG_qvg_pattern)
     active_pattern: IntProperty(default=0)
     weight: FloatProperty(name="Weight", min=0.0, max=1.0, default=1.0)
     show_vgroups: BoolProperty(name="Show Vertex Groups", default=False)
@@ -36,7 +38,7 @@ def name_matches(compiled, name, invert):
     return matched
 
 
-class QVG_UL_patterns(bpy.types.UIList):
+class TZUTILS_UL_qvg_patterns(bpy.types.UIList):
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
         valid = True
         try:
@@ -49,9 +51,10 @@ class QVG_UL_patterns(bpy.types.UIList):
         row.prop(item, "pattern", text="", emboss=False)
 
 
-class QVG_OT_pattern_add(bpy.types.Operator):
-    bl_idname = "qvg.pattern_add"
+class TZUTILS_OT_qvg_pattern_add(bpy.types.Operator):
+    bl_idname = "tzutils.qvg_pattern_add"
     bl_label = "Add Pattern"
+    bl_description = "add a regex pattern to the list"
 
     def execute(self, context):
         qvg = context.scene.qvg_settings
@@ -60,9 +63,10 @@ class QVG_OT_pattern_add(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class QVG_OT_pattern_remove(bpy.types.Operator):
-    bl_idname = "qvg.pattern_remove"
+class TZUTILS_OT_qvg_pattern_remove(bpy.types.Operator):
+    bl_idname = "tzutils.qvg_pattern_remove"
     bl_label = "Remove Pattern"
+    bl_description = "remove the selected pattern"
 
     def execute(self, context):
         qvg = context.scene.qvg_settings
@@ -73,9 +77,9 @@ class QVG_OT_pattern_remove(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class QVG_PT_panel(bpy.types.Panel):
-    bl_label = "TZU/Vertex Groups"
-    bl_idname = "QVG_PT_panel"
+class TZUTILS_PT_qvg(bpy.types.Panel):
+    bl_label = "Quick Vertex Groups"
+    bl_idname = "TZUTILS_PT_qvg"
     bl_space_type = 'PROPERTIES'
     bl_region_type = 'WINDOW'
     bl_context = "data"
@@ -91,10 +95,10 @@ class QVG_PT_panel(bpy.types.Panel):
         obj = context.object
 
         row = layout.row()
-        row.template_list("QVG_UL_patterns", "", qvg, "patterns", qvg, "active_pattern", rows=3)
+        row.template_list("TZUTILS_UL_qvg_patterns", "", qvg, "patterns", qvg, "active_pattern", rows=3)
         col = row.column(align=True)
-        col.operator("qvg.pattern_add", text="", icon='ADD')
-        col.operator("qvg.pattern_remove", text="", icon='REMOVE')
+        col.operator("tzutils.qvg_pattern_add", text="", icon='ADD')
+        col.operator("tzutils.qvg_pattern_remove", text="", icon='REMOVE')
 
         compiled = compile_patterns(qvg)
         valid = compiled is not None
@@ -122,19 +126,25 @@ class QVG_PT_panel(bpy.types.Panel):
         # mode-dependent buttons
         if obj.mode == 'EDIT':
             row = layout.row()
-            row.operator("qvg.set_weight", text="Set")
-            row.operator("qvg.remove_weight", text="Remove")
+            row.operator("tzutils.qvg_set_weight", text="Set")
+            row.operator("tzutils.qvg_remove_weight", text="Remove")
         else:  # object mode
             row = layout.row()
             row.alert = True
-            row.operator("qvg.delete", text="Delete", icon='ERROR')
+            row.operator("tzutils.qvg_delete", text="Delete", icon='ERROR')
             layout.separator()
-            layout.operator("qvg.mirror_weights", text="Mirror Weights R → L", icon='MOD_MIRROR')
-            layout.operator("qvg.auto_weights", text="Auto Weight Matching Bones", icon='ARMATURE_DATA')
+            layout.operator("tzutils.qvg_mirror_weights", text="Mirror Weights R → L", icon='MOD_MIRROR')
+            layout.operator("tzutils.qvg_auto_weights", text="Auto Weight Matching Bones", icon='ARMATURE_DATA')
 
-class QVG_OT_delete(bpy.types.Operator):
-    bl_idname = "qvg.delete"
+class TZUTILS_OT_qvg_delete(bpy.types.Operator):
+    bl_idname = "tzutils.qvg_delete"
     bl_label = "Delete Vertex Groups"
+    bl_description = "delete every vertex group matching the patterns (alt: on all selected meshes)"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return context.object is not None and context.object.type == 'MESH'
     alt: BoolProperty(default=False)
 
     def invoke(self, context, event):
@@ -166,9 +176,15 @@ class QVG_OT_delete(bpy.types.Operator):
 
         return {'FINISHED'}
 
-class QVG_OT_set_weight(bpy.types.Operator):
-    bl_idname = "qvg.set_weight"
+class TZUTILS_OT_qvg_set_weight(bpy.types.Operator):
+    bl_idname = "tzutils.qvg_set_weight"
     bl_label = "Set Vertex Weight"
+    bl_description = "set the weight of selected vertices in every matching vertex group"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return context.object is not None and context.object.type == 'MESH'
 
     def execute(self, context):
         obj = context.object
@@ -195,10 +211,11 @@ class QVG_OT_set_weight(bpy.types.Operator):
 
         return {'FINISHED'}
 
-class QVG_OT_mirror_weights(bpy.types.Operator):
-    bl_idname = "qvg.mirror_weights"
-    bl_label = "Mirror Weights R -> L"
+class TZUTILS_OT_qvg_mirror_weights(bpy.types.Operator):
+    bl_idname = "tzutils.qvg_mirror_weights"
+    bl_label = "Mirror Weights R → L"
     bl_description = "Copy all .R vertex group weights to their .L counterparts, using X axis mirror. Works with or without trailing number suffix."
+    bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
         obj = context.object
@@ -271,9 +288,15 @@ class QVG_OT_mirror_weights(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class QVG_OT_remove_weight(bpy.types.Operator):
-    bl_idname = "qvg.remove_weight"
+class TZUTILS_OT_qvg_remove_weight(bpy.types.Operator):
+    bl_idname = "tzutils.qvg_remove_weight"
     bl_label = "Remove Vertex Weight"
+    bl_description = "remove selected vertices from every matching vertex group"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return context.object is not None and context.object.type == 'MESH'
 
     def execute(self, context):
         obj = context.object
@@ -324,8 +347,8 @@ def find_armature(obj):
     return best
 
 
-class QVG_OT_auto_weights(bpy.types.Operator):
-    bl_idname = "qvg.auto_weights"
+class TZUTILS_OT_qvg_auto_weights(bpy.types.Operator):
+    bl_idname = "tzutils.qvg_auto_weights"
     bl_label = "Auto Weight Matching Bones"
     bl_description = "Redo automatic weights, but only for bones matching the patterns"
     bl_options = {'REGISTER', 'UNDO'}
@@ -456,23 +479,23 @@ class QVG_OT_auto_weights(bpy.types.Operator):
 
 
 classes = (
-    QVG_Pattern,
-    QVG_Settings,
-    QVG_UL_patterns,
-    QVG_OT_pattern_add,
-    QVG_OT_pattern_remove,
-    QVG_OT_auto_weights,
-    QVG_PT_panel,
-    QVG_OT_set_weight,
-    QVG_OT_remove_weight,
-    QVG_OT_delete,
-    QVG_OT_mirror_weights,
+    TZUTILS_PG_qvg_pattern,
+    TZUTILS_PG_qvg_settings,
+    TZUTILS_UL_qvg_patterns,
+    TZUTILS_OT_qvg_pattern_add,
+    TZUTILS_OT_qvg_pattern_remove,
+    TZUTILS_OT_qvg_auto_weights,
+    TZUTILS_PT_qvg,
+    TZUTILS_OT_qvg_set_weight,
+    TZUTILS_OT_qvg_remove_weight,
+    TZUTILS_OT_qvg_delete,
+    TZUTILS_OT_qvg_mirror_weights,
 )
 
 def register():
     for cls in classes:
         bpy.utils.register_class(cls)
-    bpy.types.Scene.qvg_settings = PointerProperty(type=QVG_Settings)
+    bpy.types.Scene.qvg_settings = PointerProperty(type=TZUTILS_PG_qvg_settings)
 
 def unregister():
     for cls in reversed(classes):
@@ -481,3 +504,23 @@ def unregister():
         except RuntimeError:
             pass
     del bpy.types.Scene.qvg_settings
+
+
+
+class QuickVertexGroupsModule(TzModule):
+    id = "quick_vertex_groups"
+    label = "Quick Vertex Groups"
+    description = "set, remove or delete vertex groups by regex"
+    usage = (
+        "Properties > Mesh Data > Vertex Groups > Quick Vertex Groups",
+        "add regex patterns, then delete, set or remove weights on every matching group",
+    )
+
+    def register(self):
+        register()
+
+    def unregister(self):
+        unregister()
+
+
+tz_module = QuickVertexGroupsModule

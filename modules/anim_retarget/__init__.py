@@ -1,3 +1,6 @@
+import os
+import re
+
 import bpy
 from bpy.props import (
     StringProperty,
@@ -10,6 +13,166 @@ from bpy.props import (
     FloatVectorProperty,
 )
 from mathutils import Vector, Quaternion, Euler, Matrix
+
+from ...core import TzModule
+
+
+SIDE_PATTERN = re.compile(r"^(.*:)?(Left|Right)(.+)$")
+
+
+def blender_bone_name(name):
+    """mixamorig:LeftArm -> mixamorig:Arm.L so blender's mirror tools pair it."""
+    match = SIDE_PATTERN.match(name)
+    if not match:
+        return name
+    prefix = match.group(1) or ""
+    suffix = ".L" if match.group(2) == "Left" else ".R"
+    return prefix + match.group(3) + suffix
+
+
+def reference_bone_name(reference, source_name):
+    """the reference rig's bone matching a source bone, old or new naming."""
+    bones = reference.data.bones
+    if source_name in bones:
+        return source_name
+    converted = blender_bone_name(source_name)
+    if converted in bones:
+        return converted
+    return source_name
+
+
+def has_old_naming(armature):
+    if armature is None or armature.type != "ARMATURE":
+        return False
+    for bone in armature.data.bones:
+        if SIDE_PATTERN.match(bone.name):
+            return True
+    return False
+
+
+SOURCE_RIG_NAME = "MixamoSourceRig"
+SESSION_FIELDS = ("use_scene_range", "frame_start", "frame_end", "source_rig_file")
+
+
+def load_source_rig(blend_path):
+    """the template rig lives in its own tiny blend, made on first use."""
+    cache_path = os.path.join(os.path.dirname(blend_path), "clip_cache", "_source_rig.blend")
+    load_path = cache_path
+    if not os.path.exists(cache_path):
+        load_path = blend_path
+
+    with bpy.data.libraries.load(load_path) as (data_from, data_to):
+        if SOURCE_RIG_NAME in data_from.objects:
+            data_to.objects = [SOURCE_RIG_NAME]
+    rig = bpy.data.objects.get(SOURCE_RIG_NAME)
+
+    if rig is not None and load_path == blend_path:
+        os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+        bpy.data.libraries.write(cache_path, {rig}, fake_user=True)
+    return rig
+
+
+def ensure_source_rig(context, blend_path):
+    """the shared mixamo template rig, copied in from the library if the
+    scene doesn't have one yet."""
+    rig = bpy.data.objects.get(SOURCE_RIG_NAME)
+    if rig is None:
+        rig = load_source_rig(blend_path)
+        if rig is None:
+            return None
+        rig.use_fake_user = False
+        active = context.active_object
+        if active is not None and active.type == "ARMATURE":
+            rig.location = active.location + Vector((2.0, 0.0, 0.0))
+
+    if rig.name not in context.scene.objects:
+        context.scene.collection.objects.link(rig)
+    return rig
+
+
+class RigSettings:
+    """the retarget settings of one rig. the rig is the target, the source is
+    the shared mixamo template, and the frame range lives on the scene so a
+    linked rig can stay read-only."""
+
+    def __init__(self, rig, stored, session):
+        object.__setattr__(self, "_rig", rig)
+        object.__setattr__(self, "_stored", stored)
+        object.__setattr__(self, "_session", session)
+
+    @property
+    def target(self):
+        return self._rig
+
+    @property
+    def source(self):
+        return bpy.data.objects.get(SOURCE_RIG_NAME)
+
+    def __getattr__(self, name):
+        if name in SESSION_FIELDS:
+            return getattr(self._session, name)
+        return getattr(self._stored, name)
+
+    def __setattr__(self, name, value):
+        if name in SESSION_FIELDS:
+            setattr(self._session, name, value)
+            return
+        setattr(self._stored, name, value)
+
+
+def rig_properties(context):
+    """the stored retarget settings of the active armature, for drawing."""
+    rig = context.active_object
+    if rig is None or rig.type != "ARMATURE":
+        return None
+    return rig.data.art_settings
+
+
+def rig_settings(context):
+    """the active armature's retarget settings, with it as the target."""
+    rig = context.active_object
+    if rig is None or rig.type != "ARMATURE":
+        return None
+    return RigSettings(rig, rig.data.art_settings, context.scene.art_settings)
+
+
+def rename_candidate(context):
+    """the armature the rename button would act on: the reference rig, or
+    whatever armature is selected, as long as it's still old-named."""
+    art = rig_settings(context)
+    if art is not None and has_old_naming(art.scale_ref):
+        return art.scale_ref
+
+    active = context.active_object
+    if active is None or active.name == SOURCE_RIG_NAME:
+        return None
+    if art is not None and active == art.target:
+        return None
+    if has_old_naming(active):
+        return active
+    return None
+
+
+def enable_pole_vectors(target, mapped):
+    """rigify limbs ship with pole_vector off, so pole targets do nothing and
+    the elbows and knees fold wrong. turn it on for every limb that has a
+    pole row in the map. returns the bones it switched."""
+    switched = []
+    for item in mapped:
+        if item.role != "POLE":
+            continue
+        limb_name = item.target_bone.replace("_ik_target", "_parent")
+        limb = target.pose.bones.get(limb_name)
+        if limb is None or "pole_vector" not in limb.keys():
+            continue
+        if limb["pole_vector"]:
+            continue
+        if isinstance(limb["pole_vector"], bool):
+            limb["pole_vector"] = True
+        else:
+            limb["pole_vector"] = 1
+        switched.append(limb_name)
+    return switched
 
 
 def action_fcurves(action):
@@ -168,7 +331,7 @@ def guess_target_bone(src_name, target_armature):
     return ""
 
 
-class ART_BoneMapItem(bpy.types.PropertyGroup):
+class TZUTILS_PG_retarget_bone_pair(bpy.types.PropertyGroup):
     source_bone: StringProperty(name="Source Bone")
     target_bone: StringProperty(name="Target Bone")
     role: EnumProperty(
@@ -219,7 +382,7 @@ class ART_BoneMapItem(bpy.types.PropertyGroup):
     enabled: BoolProperty(default=True)
 
 
-class ART_Settings(bpy.types.PropertyGroup):
+class TZUTILS_PG_retarget_settings(bpy.types.PropertyGroup):
     source: PointerProperty(
         name="Source (Mixamo)",
         type=bpy.types.Object,
@@ -238,8 +401,14 @@ class ART_Settings(bpy.types.PropertyGroup):
         description="the rig to retarget onto (drives FK bones + IK/pole controls)",
         poll=lambda self, obj: obj.type == "ARMATURE",
     )
+    source_rig_file: StringProperty(
+        name="Source Rig File",
+        description=f"blend file holding the '{SOURCE_RIG_NAME}' template, loaded in when no source rig is in the scene",
+        default="",
+        subtype="FILE_PATH",
+    )
 
-    bone_map: CollectionProperty(type=ART_BoneMapItem)
+    bone_map: CollectionProperty(type=TZUTILS_PG_retarget_bone_pair)
     bone_map_index: IntProperty(default=0)
 
     key_source_frames: BoolProperty(
@@ -255,9 +424,27 @@ class ART_Settings(bpy.types.PropertyGroup):
         default=True,
     )
 
+    retarget_fingers: BoolProperty(
+        name="Retarget Fingers",
+        description="drive the rigify finger masters from how far the source's fingers bend. separate from the bone map",
+        default=True,
+    )
+
     use_scene_range: BoolProperty(name="Use Scene Frame Range", default=True)
     frame_start: IntProperty(name="Start", default=1)
     frame_end: IntProperty(name="End", default=250)
+
+    invert_arm_poles: BoolProperty(
+        name="Invert Arm Poles",
+        description="put the elbow pole targets on the opposite side of the arm, for rigs whose elbows come out folded the wrong way",
+        default=False,
+    )
+
+    invert_leg_poles: BoolProperty(
+        name="Invert Leg Poles",
+        description="put the knee pole targets on the opposite side of the leg, for rigs whose knees come out folded the wrong way",
+        default=False,
+    )
 
     pole_distance: FloatProperty(
         name="Pole Distance",
@@ -285,7 +472,9 @@ def build_ratio_cache(art):
     cache = {}
     for bone in art.source.data.bones:
         src_len = bone_rest_length(art.source, bone.name)
-        ref_len = bone_rest_length(art.scale_ref, bone.name)
+        ref_len = bone_rest_length(
+            art.scale_ref, reference_bone_name(art.scale_ref, bone.name)
+        )
         if src_len and ref_len and src_len > 1e-8:
             cache[bone.name] = ref_len / src_len
         else:
@@ -437,16 +626,22 @@ def _add_pole_row(art, end_effector_source_bone, target_pole_bone):
     item.enabled = True
 
 
-class ART_OT_guess_mapping(bpy.types.Operator):
-    bl_idname = "animretarget.guess_mapping"
+class TZUTILS_OT_retarget_guess_mapping(bpy.types.Operator):
+    bl_idname = "tzutils.retarget_guess_mapping"
     bl_label = "Guess Bone Mapping"
     bl_description = "auto-fill the bone map by matching mixamo bone names to target bone names (edit results before retargeting)"
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
-        art = context.scene.art_settings
-        if not art.source or not art.target:
-            self.report({"ERROR"}, "set source and target armatures first")
+        art = rig_settings(context)
+        if art is None:
+            self.report({"ERROR"}, "select the rig to map first")
+            return {"CANCELLED"}
+        if not art.source:
+            if art.source_rig_file:
+                ensure_source_rig(context, bpy.path.abspath(art.source_rig_file))
+        if not art.source:
+            self.report({"ERROR"}, "couldn't find the mixamo source rig")
             return {"CANCELLED"}
 
         art.bone_map.clear()
@@ -476,11 +671,12 @@ class ART_OT_guess_mapping(bpy.types.Operator):
             item.enabled = bool(guessed)
 
             if "hand" in lname:
-                hand_items.append((item, side))
+                hand_items.append((len(art.bone_map) - 1, side))
             elif (lname.endswith("foot") or ".foot" in lname) and "toe" not in lname:
-                foot_items.append((item, side))
+                foot_items.append((len(art.bone_map) - 1, side))
 
-        for item, side in hand_items:
+        for index, side in hand_items:
+            item = art.bone_map[index]
             ik_name = _find_ik_variant(
                 art.target, item.target_bone, "hand_fk", "hand_ik"
             )
@@ -489,7 +685,8 @@ class ART_OT_guess_mapping(bpy.types.Operator):
             item.role = "IK_TARGET"
             item.chain_root_bone = _limb_root(art.source, item.source_bone)
 
-        for item, side in foot_items:
+        for index, side in foot_items:
+            item = art.bone_map[index]
             ik_name = _find_ik_variant(
                 art.target, item.target_bone, "foot_fk", "foot_ik"
             )
@@ -498,12 +695,14 @@ class ART_OT_guess_mapping(bpy.types.Operator):
             item.role = "IK_TARGET"
             item.chain_root_bone = _limb_root(art.source, item.source_bone)
 
-        for item, side in hand_items:
+        for index, side in hand_items:
+            item = art.bone_map[index]
             pole_bone = _find_pole_bone(art.target, "upper_arm_ik_target", side)
             if pole_bone:
                 _add_pole_row(art, item.source_bone, pole_bone)
 
-        for item, side in foot_items:
+        for index, side in foot_items:
+            item = art.bone_map[index]
             pole_bone = _find_pole_bone(art.target, "thigh_ik_target", side)
             if pole_bone:
                 _add_pole_row(art, item.source_bone, pole_bone)
@@ -528,25 +727,31 @@ class ART_OT_guess_mapping(bpy.types.Operator):
         return {"FINISHED"}
 
 
-class ART_OT_add_bone_map_item(bpy.types.Operator):
-    bl_idname = "animretarget.add_bone_map_item"
+class TZUTILS_OT_retarget_add_bone_pair(bpy.types.Operator):
+    bl_idname = "tzutils.retarget_add_bone_pair"
     bl_label = "Add Bone Pair"
+    bl_description = "add an empty source/target bone pair to the map"
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
-        art = context.scene.art_settings
+        art = rig_properties(context)
+        if art is None:
+            return {"CANCELLED"}
         art.bone_map.add()
         art.bone_map_index = len(art.bone_map) - 1
         return {"FINISHED"}
 
 
-class ART_OT_remove_bone_map_item(bpy.types.Operator):
-    bl_idname = "animretarget.remove_bone_map_item"
+class TZUTILS_OT_retarget_remove_bone_pair(bpy.types.Operator):
+    bl_idname = "tzutils.retarget_remove_bone_pair"
     bl_label = "Remove Bone Pair"
+    bl_description = "remove the selected bone pair from the map"
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
-        art = context.scene.art_settings
+        art = rig_properties(context)
+        if art is None:
+            return {"CANCELLED"}
         idx = art.bone_map_index
         if 0 <= idx < len(art.bone_map):
             art.bone_map.remove(idx)
@@ -554,21 +759,25 @@ class ART_OT_remove_bone_map_item(bpy.types.Operator):
         return {"FINISHED"}
 
 
-class ART_OT_retarget(bpy.types.Operator):
-    bl_idname = "animretarget.retarget"
+class TZUTILS_OT_retarget_animation(bpy.types.Operator):
+    bl_idname = "tzutils.retarget_animation"
     bl_label = "Retarget Animation"
     bl_description = "bake the source animation onto the target rig, scaling IK/pole targets using the scale reference armature"
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
-        art = context.scene.art_settings
+        art = rig_settings(context)
+        if art is None:
+            self.report({"ERROR"}, "select the rig to retarget onto first")
+            return {"CANCELLED"}
         src = art.source
         ref = art.scale_ref
         tgt = art.target
 
         if not (src and ref and tgt):
             self.report(
-                {"ERROR"}, "source, scale reference, and target must all be set"
+                {"ERROR"},
+                "needs the mixamo source rig and this rig's reference rig (Armature Data > Mixamo Retarget)",
             )
             return {"CANCELLED"}
         if not (src.animation_data and src.animation_data.action):
@@ -595,6 +804,10 @@ class ART_OT_retarget(bpy.types.Operator):
                 return {"CANCELLED"}
 
         ratio_cache = build_ratio_cache(art)
+
+        switched = enable_pole_vectors(tgt, mapped)
+        if switched:
+            tgt.update_tag()
 
         target_rest_rot = {}
         for m in mapped:
@@ -811,12 +1024,20 @@ class ART_OT_retarget(bpy.types.Operator):
                     kp.interpolation = interp
             fc.update()
 
+        finger_count = 0
+        if art.retarget_fingers:
+            from .fingers import retarget_fingers
+
+            finger_count = retarget_fingers(context, art, frame_start, frame_end)
+
         scene.frame_set(original_frame)
 
         self.report(
             {"INFO"},
-            f"retargeted {len(mapped)} bone(s) over {frame_end - frame_start + 1} frames onto '{new_action.name}'",
+            f"retargeted {len(mapped)} bone(s) and {finger_count} finger(s) over {frame_end - frame_start + 1} frames onto '{new_action.name}'",
         )
+        if switched:
+            self.report({"INFO"}, f"turned on pole vector for {', '.join(switched)}")
         return {"FINISHED"}
 
     def _world_rotation_delta(
@@ -1042,12 +1263,43 @@ class ART_OT_retarget(bpy.types.Operator):
         mid_target = (
             self._body_space(root_world) + (mid_world - root_world) * limb_ratio
         )
-        world_target = mid_target + bend_dir * max(art.pole_distance * limb_ratio, 0.01)
+        pole_offset = bend_dir * max(art.pole_distance * limb_ratio, 0.01)
+        is_arm = "arm" in mapping.source_bone.lower()
+        if is_arm and art.invert_arm_poles:
+            pole_offset = -pole_offset
+        if not is_arm and art.invert_leg_poles:
+            pole_offset = -pole_offset
+        world_target = mid_target + pole_offset
 
         return world_target
 
 
-class ART_UL_bone_map(bpy.types.UIList):
+class TZUTILS_OT_retarget_rename_reference_rig(bpy.types.Operator):
+    bl_idname = "tzutils.retarget_rename_reference_rig"
+    bl_label = "Update Mixamo Reference Rig Naming"
+    bl_description = "rename the reference rig's Left/Right bones to .L/.R so blender's x-axis mirror works. retargeting keeps working with either naming"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return rename_candidate(context) is not None
+
+    def execute(self, context):
+        ref = rename_candidate(context)
+        renamed = 0
+        for bone in ref.data.bones:
+            if not SIDE_PATTERN.match(bone.name):
+                continue
+            new_name = blender_bone_name(bone.name)
+            if new_name in ref.data.bones:
+                continue
+            bone.name = new_name
+            renamed += 1
+        self.report({"INFO"}, f"renamed {renamed} bone(s) on '{ref.name}'")
+        return {"FINISHED"}
+
+
+class TZUTILS_UL_retarget_bone_map(bpy.types.UIList):
     def draw_item(
         self, context, layout, data, item, icon, active_data, active_propname
     ):
@@ -1055,7 +1307,8 @@ class ART_UL_bone_map(bpy.types.UIList):
         row.prop(item, "enabled", text="")
         row.label(text=item.source_bone)
         row.label(text="", icon="FORWARD")
-        target_armature = context.scene.art_settings.target
+        art = rig_settings(context)
+        target_armature = art.target if art else None
         row.prop_search(
             item,
             "target_bone",
@@ -1066,47 +1319,93 @@ class ART_UL_bone_map(bpy.types.UIList):
         row.prop(item, "role", text="")
 
 
-class ART_PT_panel(bpy.types.Panel):
-    bl_label = "TZU/Anim Retarget"
-    bl_idname = "ART_PT_panel"
-    bl_space_type = "VIEW_3D"
-    bl_region_type = "UI"
-    bl_category = "TzUtils"
+class TZUTILS_OT_retarget_import_scene_settings(bpy.types.Operator):
+    bl_idname = "tzutils.retarget_import_scene_settings"
+    bl_label = "Import Old Scene Settings"
+    bl_description = "copy the reference rig, options and bone map from the old scene-wide panel onto this rig"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        stored = rig_properties(context)
+        if stored is None:
+            return False
+        return len(context.scene.art_settings.bone_map) > 0
+
+    def execute(self, context):
+        stored = rig_properties(context)
+        old = context.scene.art_settings
+        skip = {"rna_type", "source", "target", "bone_map", "bone_map_index", *SESSION_FIELDS}
+
+        for prop in stored.bl_rna.properties:
+            if prop.identifier in skip:
+                continue
+            setattr(stored, prop.identifier, getattr(old, prop.identifier))
+
+        stored.bone_map.clear()
+        for old_item in old.bone_map:
+            item = stored.bone_map.add()
+            for prop in item.bl_rna.properties:
+                if prop.identifier == "rna_type":
+                    continue
+                setattr(item, prop.identifier, getattr(old_item, prop.identifier))
+        stored.bone_map_index = old.bone_map_index
+
+        self.report({"INFO"}, f"imported {len(stored.bone_map)} bone pair(s)")
+        return {"FINISHED"}
+
+
+class TZUTILS_PT_retarget(bpy.types.Panel):
+    bl_label = "Mixamo Retarget"
+    bl_idname = "TZUTILS_PT_retarget"
+    bl_space_type = "PROPERTIES"
+    bl_region_type = "WINDOW"
+    bl_context = "data"
+
+    @classmethod
+    def poll(cls, context):
+        rig = context.active_object
+        if rig is None or rig.type != "ARMATURE":
+            return False
+        return rig.name != SOURCE_RIG_NAME
 
     def draw(self, context):
         layout = self.layout
-        art = context.scene.art_settings
+        art = rig_properties(context)
+        rig = rig_settings(context)
 
-        col = layout.column(align=True)
-        col.prop(art, "source")
-        col.prop(art, "scale_ref")
-        col.prop(art, "target")
+        layout.prop(context.scene.art_settings, "source_rig_file")
+        layout.prop(art, "scale_ref")
+
+        if rename_candidate(context) is not None:
+            layout.operator("tzutils.retarget_rename_reference_rig", icon="SORTALPHA")
 
         layout.separator()
 
         layout.prop(art, "key_source_frames")
-
-        row = layout.row()
-        row.prop(art, "use_scene_range")
-        if not art.use_scene_range:
-            row = layout.row(align=True)
-            row.prop(art, "frame_start")
-            row.prop(art, "frame_end")
+        layout.prop(art, "retarget_fingers")
 
         col = layout.column(align=True)
+        col.prop(art, "invert_arm_poles")
+        col.prop(art, "invert_leg_poles")
         col.prop(art, "pole_distance")
         col.prop(art, "pole_smoothing")
 
         layout.separator()
-        layout.operator("animretarget.guess_mapping", icon="VIEWZOOM")
+        row = layout.row(align=True)
+        row.operator("tzutils.retarget_guess_mapping", icon="VIEWZOOM")
+        row.operator("tzutils.retarget_fit_hand_roll", icon="HAND")
+
+        if len(art.bone_map) == 0:
+            layout.operator("tzutils.retarget_import_scene_settings", icon="IMPORT")
 
         row = layout.row()
         row.template_list(
-            "ART_UL_bone_map", "", art, "bone_map", art, "bone_map_index", rows=6
+            "TZUTILS_UL_retarget_bone_map", "", art, "bone_map", art, "bone_map_index", rows=6
         )
         col = row.column(align=True)
-        col.operator("animretarget.add_bone_map_item", icon="ADD", text="")
-        col.operator("animretarget.remove_bone_map_item", icon="REMOVE", text="")
+        col.operator("tzutils.retarget_add_bone_pair", icon="ADD", text="")
+        col.operator("tzutils.retarget_remove_bone_pair", icon="REMOVE", text="")
 
         if 0 <= art.bone_map_index < len(art.bone_map):
             item = art.bone_map[art.bone_map_index]
@@ -1115,7 +1414,7 @@ class ART_PT_panel(bpy.types.Panel):
                 box.prop_search(
                     item,
                     "chain_root_bone",
-                    art.source.data if art.source else item,
+                    rig.source.data if rig.source else item,
                     "bones",
                     text="Chain Root",
                 )
@@ -1123,7 +1422,7 @@ class ART_PT_panel(bpy.types.Panel):
                     box.prop_search(
                         item,
                         "chain_end_bone",
-                        art.source.data if art.source else item,
+                        rig.source.data if rig.source else item,
                         "bones",
                         text="Chain End",
                     )
@@ -1133,28 +1432,26 @@ class ART_PT_panel(bpy.types.Panel):
                 box.label(text="Rotation Offset")
                 box.prop(item, "rotation_offset", text="")
 
-        layout.separator()
-        row = layout.row()
-        row.scale_y = 1.5
-        row.operator("animretarget.retarget", icon="ARMATURE_DATA")
-
 
 classes = (
-    ART_BoneMapItem,
-    ART_Settings,
-    ART_OT_guess_mapping,
-    ART_OT_add_bone_map_item,
-    ART_OT_remove_bone_map_item,
-    ART_OT_retarget,
-    ART_UL_bone_map,
-    ART_PT_panel,
+    TZUTILS_PG_retarget_bone_pair,
+    TZUTILS_PG_retarget_settings,
+    TZUTILS_OT_retarget_guess_mapping,
+    TZUTILS_OT_retarget_rename_reference_rig,
+    TZUTILS_OT_retarget_import_scene_settings,
+    TZUTILS_OT_retarget_add_bone_pair,
+    TZUTILS_OT_retarget_remove_bone_pair,
+    TZUTILS_OT_retarget_animation,
+    TZUTILS_UL_retarget_bone_map,
+    TZUTILS_PT_retarget,
 )
 
 
 def register():
     for cls in classes:
         bpy.utils.register_class(cls)
-    bpy.types.Scene.art_settings = PointerProperty(type=ART_Settings)
+    bpy.types.Scene.art_settings = PointerProperty(type=TZUTILS_PG_retarget_settings)
+    bpy.types.Armature.art_settings = PointerProperty(type=TZUTILS_PG_retarget_settings)
 
 
 def unregister():
@@ -1162,8 +1459,36 @@ def unregister():
         del bpy.types.Scene.art_settings
     except AttributeError:
         pass
+    try:
+        del bpy.types.Armature.art_settings
+    except AttributeError:
+        pass
     for cls in reversed(classes):
         try:
             bpy.utils.unregister_class(cls)
         except RuntimeError:
             pass
+
+
+from . import fingers
+
+
+class AnimRetargetModule(TzModule):
+    id = "anim_retarget"
+    label = "Mixamo Retarget"
+    description = "retargets mixamo animations onto your own rig, fingers included"
+    usage = (
+        "Properties > Armature Data > Mixamo Retarget, with your rig active",
+        "set a source rig file, guess the bone map, tweak it, then hit Retarget Animation",
+    )
+
+    def register(self):
+        register()
+        fingers.register()
+
+    def unregister(self):
+        fingers.unregister()
+        unregister()
+
+
+tz_module = AnimRetargetModule
