@@ -49,7 +49,7 @@ fbx export with collections as empties and per-object settings that fall back to
 
 - sidebar > TzUtils > FBX Export V2, World and Avatar load the old exporters' behaviour
 - per object: Scene, On or Off for each option, v1 flags carry over the first time
-- EXCLUDE_ objects are skipped, KP_ objects go out untouched
+- collections can be skipped or flattened. old EXCLUDE_ / KP_ names are migrated to settings on load
 
 ### Glass UVs
 fit uv islands to 0-1 for glass panes

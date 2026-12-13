@@ -5,7 +5,7 @@ import numpy as np
 from bpy.app.handlers import persistent
 
 from .. import lightmap_uvs
-from ..custom_fbx_exporter import _build_collection_excluded_set, _mesh_surface_area
+from ..custom_fbx_exporter import _mesh_surface_area
 
 from ...core import TzModule
 
@@ -77,6 +77,13 @@ class TZUTILS_PG_fbx2_object_settings(bpy.types.PropertyGroup):
 
 
 class TZUTILS_PG_fbx2_collection_settings(bpy.types.PropertyGroup):
+    initialized: bpy.props.BoolProperty(default=False)
+    skip_export: bpy.props.BoolProperty(
+        name="Skip Export",
+        description="leave everything in this collection, and the collections inside it, out of the fbx",
+        default=False,
+        update=mark_initialized,
+    )
     flatten: bpy.props.BoolProperty(
         name="Flatten",
         description="don't make an empty for this collection, its objects go straight into the parent one",
@@ -85,16 +92,27 @@ class TZUTILS_PG_fbx2_collection_settings(bpy.types.PropertyGroup):
 
 
 def adopt_v1_settings(obj):
-    # first time we see an object, carry over whatever v1 had set on it
+    # first time we see an object, carry over whatever v1 had set on it,
+    # including what its old EXCLUDE_ / KP_ name prefix meant
     s = obj.tz_fbx2
     if s.initialized:
         return
 
+    changed = False
+    if obj.name.startswith("EXCLUDE_"):
+        s.skip_export = True
+        changed = True
+    if obj.name.startswith("KP_"):
+        for field in OVERRIDE_FIELDS:
+            setattr(s, field, 'OFF')
+        changed = True
+
     v1 = getattr(obj, "tz_export", None)
     if v1 is None:
+        if changed:
+            s.initialized = True
         return
 
-    changed = False
     if v1.skip_export:
         s.skip_export = True
         changed = True
@@ -108,6 +126,40 @@ def adopt_v1_settings(obj):
 
     if changed:
         s.initialized = True
+
+
+def adopt_v1_collection(col):
+    s = col.tz_fbx2
+    if s.initialized:
+        return
+    if col.name.startswith("EXCLUDE_"):
+        s.skip_export = True
+        s.initialized = True
+
+
+def migrate_file():
+    for obj in bpy.data.objects:
+        if obj.library is None:
+            adopt_v1_settings(obj)
+    for col in bpy.data.collections:
+        if col.library is None:
+            adopt_v1_collection(col)
+
+
+def skipped_collections(scene):
+    # a skipped collection takes everything nested inside it along with it
+    names = set()
+
+    def walk(col, parent_skipped):
+        skipped = parent_skipped or col.tz_fbx2.skip_export
+        if skipped:
+            names.add(col.name)
+        for child in col.children:
+            walk(child, skipped)
+
+    for child in scene.collection.children:
+        walk(child, False)
+    return names
 
 
 def resolve(obj, scene, field):
@@ -136,16 +188,10 @@ def layer_excluded_objects(view_layer):
 
 
 def is_skipped(obj, excluded_collections):
-    if obj.name.startswith("EXCLUDE_"):
-        return True
     for col in obj.users_collection:
         if col.name in excluded_collections:
             return True
     return obj.tz_fbx2.skip_export
-
-
-def is_kept_as_is(obj):
-    return obj.name.startswith("KP_")
 
 
 def wipe_materials(mesh):
@@ -217,7 +263,7 @@ def build_collection_empties(scene, view_layer, keep_names):
 
 def count_export(context):
     scene = context.scene
-    excluded = _build_collection_excluded_set()
+    excluded = skipped_collections(scene)
     visible = layer_excluded_objects(context.view_layer)
     kept = 0
     skipped = 0
@@ -264,16 +310,15 @@ class TZUTILS_OT_fbx2_export(bpy.types.Operator):
 
         try:
             view_layer = context.view_layer
-            excluded = _build_collection_excluded_set()
+            migrate_file()
+            excluded = skipped_collections(scene)
             visible = layer_excluded_objects(view_layer)
 
             objects = [o for o in scene.objects if o.name in visible]
-            for obj in objects:
-                adopt_v1_settings(obj)
 
             skipped = [o for o in objects if is_skipped(o, excluded)]
             kept = [o for o in objects if not is_skipped(o, excluded)]
-            kept_meshes = [o for o in kept if o.type == 'MESH' and not is_kept_as_is(o)]
+            kept_meshes = [o for o in kept if o.type == 'MESH']
 
             # apply modifiers first, skipped objects might be boolean cutters etc
             to_apply = []
@@ -453,14 +498,9 @@ class TZUTILS_PT_fbx2_export(bpy.types.Panel):
             box.label(text=obj.name, icon='OBJECT_DATA')
             o = obj.tz_fbx2
 
-            if obj.name.startswith("EXCLUDE_"):
-                box.label(text="EXCLUDE_ prefix, always skipped", icon='LOCKED')
-            elif is_kept_as_is(obj):
-                box.label(text="KP_ prefix, exported untouched", icon='LOCKED')
-
             box.prop(o, "skip_export")
             col = box.column(align=True)
-            col.enabled = not o.skip_export and not is_kept_as_is(obj)
+            col.enabled = not o.skip_export
             for field in OVERRIDE_FIELDS:
                 split = col.split(factor=0.45, align=True)
                 split.label(text=o.bl_rna.properties[field].name)
@@ -468,10 +508,13 @@ class TZUTILS_PT_fbx2_export(bpy.types.Panel):
             box.operator("tzutils.fbx2_apply_to_selected", icon='DUPLICATE')
 
         lc = context.view_layer.active_layer_collection
-        if s.collections_as_empties and lc is not None and lc.collection != scene.collection:
+        if lc is not None and lc.collection != scene.collection:
             box = layout.box()
             box.label(text=lc.collection.name, icon='OUTLINER_COLLECTION')
-            box.prop(lc.collection.tz_fbx2, "flatten")
+            box.prop(lc.collection.tz_fbx2, "skip_export")
+            row = box.row()
+            row.enabled = s.collections_as_empties and not lc.collection.tz_fbx2.skip_export
+            row.prop(lc.collection.tz_fbx2, "flatten")
 
         kept, skipped = count_export(context)
         layout.label(text=f"{kept} object(s) out, {skipped} skipped", icon='INFO')
@@ -481,9 +524,13 @@ class TZUTILS_PT_fbx2_export(bpy.types.Panel):
 
 @persistent
 def adopt_on_load(dummy):
-    for obj in bpy.data.objects:
-        if obj.library is None:
-            adopt_v1_settings(obj)
+    migrate_file()
+
+
+def migrate_now():
+    # the file that's already open when the module turns on
+    migrate_file()
+    return None
 
 
 classes = (
@@ -504,6 +551,7 @@ def register():
     bpy.types.Object.tz_fbx2 = bpy.props.PointerProperty(type=TZUTILS_PG_fbx2_object_settings)
     bpy.types.Collection.tz_fbx2 = bpy.props.PointerProperty(type=TZUTILS_PG_fbx2_collection_settings)
     bpy.app.handlers.load_post.append(adopt_on_load)
+    bpy.app.timers.register(migrate_now, first_interval=0.0)
 
 
 def unregister():
@@ -529,7 +577,7 @@ class FbxExportV2Module(TzModule):
     usage = (
         "sidebar > TzUtils > FBX Export V2, World and Avatar load the old exporters' behaviour",
         "per object: Scene, On or Off for each option, v1 flags carry over the first time",
-        "EXCLUDE_ objects are skipped, KP_ objects go out untouched",
+        "collections can be skipped or flattened. old EXCLUDE_ / KP_ names are migrated to settings on load",
     )
 
     def register(self):
