@@ -162,8 +162,9 @@ class TZUTILS_PT_uv_grid_preview(bpy.types.Panel):
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = 'TzUtils'
-    bl_order = 2
-    bl_options = {'DEFAULT_CLOSED'}
+    bl_order = 0
+    # drawn inline by its group, never as a panel of its own
+    bl_options = {'INSTANCED', 'DEFAULT_CLOSED'}
 
     def draw_header(self, context):
         self.layout.label(text="", icon='TEXTURE')
@@ -187,10 +188,7 @@ class TZUTILS_PT_uv_grid_preview(bpy.types.Panel):
         else:
             row = col.row()
             row.alert = not pattern_is_valid(settings)
-            row.prop(settings, "name_pattern", text="")
-
-        layout.label(text="red = object doesn't have that uv map", icon='INFO')
-
+            row.prop(settings, "name_pattern", text="Name")
 
 classes = (
     TZUTILS_OT_uv_grid_preview_toggle,

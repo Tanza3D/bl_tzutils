@@ -236,7 +236,7 @@ class TZUTILS_OT_fbx_export(bpy.types.Operator):
 class TZUTILS_OT_fbx_export_world(bpy.types.Operator):
     bl_idname = "tzutils.fbx_export_world"
     bl_label = "Custom FBX Export World"
-    bl_description = "Apply modifiers, regenerate lightmap UVs for solidify objects, export FBX"
+    bl_description = "save, apply modifiers, regenerate lightmap uvs where shapes changed, export an fbx, then reopen the saved file"
 
     def execute(self, context):
         blend_path = bpy.data.filepath
@@ -330,8 +330,9 @@ class TZUTILS_PT_fbx_export(bpy.types.Panel):
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = 'TzUtils'
-    bl_order = 3
-    bl_options = {'DEFAULT_CLOSED'}
+    bl_order = 1
+    # drawn inline by its group, never as a panel of its own
+    bl_options = {'INSTANCED', 'DEFAULT_CLOSED'}
 
     def draw_header(self, context):
         self.layout.label(text="", icon='EXPORT')
@@ -339,17 +340,14 @@ class TZUTILS_PT_fbx_export(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
 
-        box = layout.box()
-        box.label(text="This will save your file before exporting", icon='ERROR')
-
-        layout.operator("tzutils.fbx_export")
-        layout.separator()
-        layout.operator("tzutils.fbx_export_world")
+        col = layout.column(align=True)
+        col.operator("tzutils.fbx_export")
+        col.operator("tzutils.fbx_export_world")
 
         obj = context.object
         if obj and obj.type == 'MESH':
             layout.separator()
-            box = layout.box()
+            box = layout.column()
             box.label(text=f"Selected: {obj.name}", icon='OBJECT_DATA')
             s = obj.tz_export
             col = box.column(align=True)

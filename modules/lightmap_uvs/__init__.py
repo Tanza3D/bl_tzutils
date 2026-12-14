@@ -59,7 +59,7 @@ def generate_lightmap_uv(obj):
 class TZUTILS_OT_lightmap_update(bpy.types.Operator):
     bl_idname = "tzutils.lightmap_update"
     bl_label = "Update Lightmap UVs"
-    bl_description = "Regenerate lightmap UVs for all dirty mesh objects in the file"
+    bl_description = "regenerate lightmap uvs on every mesh that changed since its last unwrap. the icon shows the active object: warning if it needs an update, tick if it's clean"
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
@@ -169,7 +169,8 @@ class TZUTILS_PT_lightmap_uvs(bpy.types.Panel):
     bl_region_type = 'UI'
     bl_category = 'TzUtils'
     bl_order = 1
-    bl_options = {'DEFAULT_CLOSED'}
+    # drawn inline by its group, never as a panel of its own
+    bl_options = {'INSTANCED', 'DEFAULT_CLOSED'}
 
     def draw_header(self, context):
         self.layout.label(text="", icon='UV')
@@ -177,19 +178,18 @@ class TZUTILS_PT_lightmap_uvs(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
 
-        layout.operator("tzutils.lightmap_update", icon='UV')
-        layout.operator("tzutils.lightmap_force_update", icon='FILE_REFRESH')
-        layout.operator("tzutils.lightmap_unwrap_selected", icon='UV_SYNC_SELECT')
-
+        icon = 'UV'
         obj = context.active_object
         if obj and obj.type == 'MESH':
-            box = layout.box()
-            dirty = is_dirty(obj)
-            box.label(
-                text=f"{obj.name}: {'needs update' if dirty else 'clean'}",
-                icon='ERROR' if dirty else 'CHECKMARK'
-            )
+            if is_dirty(obj):
+                icon = 'ERROR'
+            else:
+                icon = 'CHECKMARK'
 
+        row = layout.row(align=True)
+        row.operator("tzutils.lightmap_update", icon=icon)
+        row.operator("tzutils.lightmap_force_update", text="", icon='FILE_REFRESH')
+        row.operator("tzutils.lightmap_unwrap_selected", text="", icon='UV_SYNC_SELECT')
 
 @persistent
 def _on_depsgraph_update(scene, depsgraph):

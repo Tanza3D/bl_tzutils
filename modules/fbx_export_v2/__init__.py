@@ -8,6 +8,7 @@ from .. import lightmap_uvs
 from ..custom_fbx_exporter import _mesh_surface_area
 
 from ...core import TzModule
+from ...core.groups import draw_sections
 
 
 OVERRIDE_ITEMS = [
@@ -457,70 +458,121 @@ class TZUTILS_PT_fbx2_export(bpy.types.Panel):
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = 'TzUtils'
-    bl_order = 4
-    bl_options = {'DEFAULT_CLOSED'}
+    bl_order = 0
+    # drawn inline by its group, never as a panel of its own
+    bl_options = {'INSTANCED', 'DEFAULT_CLOSED'}
 
     def draw_header(self, context):
         self.layout.label(text="", icon='EXPORT')
 
     def draw(self, context):
         layout = self.layout
-        scene = context.scene
-        s = scene.tz_fbx2
+        kept, skipped = count_export(context)
+        layout.label(text=f"{kept} object(s) out, {skipped} skipped")
+        layout.operator("tzutils.fbx2_export", icon='EXPORT')
 
-        box = layout.box()
-        box.label(text="Scene Settings", icon='SCENE_DATA')
-        row = box.row(align=True)
+        draw_sections(layout, context, (
+            "TZUTILS_PT_fbx2_scene",
+            "TZUTILS_PT_fbx2_object",
+            "TZUTILS_PT_fbx2_collection",
+        ), boxed=False)
+
+
+class TZUTILS_PT_fbx2_scene(bpy.types.Panel):
+    bl_label = "Scene Settings"
+    bl_idname = "TZUTILS_PT_fbx2_scene"
+    section_icon = 'SCENE_DATA'
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = 'TzUtils'
+    # drawn inline by its group, never as a panel of its own
+    bl_options = {'INSTANCED', 'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        layout = self.layout
+        s = context.scene.tz_fbx2
+
+        row = layout.row(align=True)
         row.operator("tzutils.fbx2_preset", text="World").preset = 'WORLD'
         row.operator("tzutils.fbx2_preset", text="Avatar").preset = 'AVATAR'
-        col = box.column(align=True)
+
+        col = layout.column(align=True)
         col.prop(s, "apply_modifiers")
         col.prop(s, "rebake_lightmap")
         col.prop(s, "wipe_materials")
         col.prop(s, "strip_uvs")
-        col = box.column(align=True)
-        col.enabled = s.strip_uvs
-        col.label(text="Keep UV Maps")
-        row = col.row()
+
+        row = layout.row()
+        row.enabled = s.strip_uvs
         try:
             re.compile(s.keep_uv_pattern)
         except re.error:
             row.alert = True
-        row.prop(s, "keep_uv_pattern", text="")
-        box.prop(s, "collections_as_empties")
-        col = box.column(align=True)
-        col.label(text="Output Folder")
-        col.prop(s, "output_folder", text="")
+        row.prop(s, "keep_uv_pattern", text="Keep UVs")
 
-        obj = context.object
-        if obj is not None:
-            box = layout.box()
-            box.label(text=obj.name, icon='OBJECT_DATA')
-            o = obj.tz_fbx2
+        layout.prop(s, "collections_as_empties", text="Collection Empties")
+        layout.prop(s, "output_folder", text="Output")
 
-            box.prop(o, "skip_export")
-            col = box.column(align=True)
-            col.enabled = not o.skip_export
-            for field in OVERRIDE_FIELDS:
-                split = col.split(factor=0.45, align=True)
-                split.label(text=o.bl_rna.properties[field].name)
-                split.row(align=True).prop(o, field, expand=True)
-            box.operator("tzutils.fbx2_apply_to_selected", icon='DUPLICATE')
 
+class TZUTILS_PT_fbx2_object(bpy.types.Panel):
+    bl_label = "Object"
+    bl_idname = "TZUTILS_PT_fbx2_object"
+    section_icon = 'OBJECT_DATA'
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = 'TzUtils'
+    # drawn inline by its group, never as a panel of its own
+    bl_options = {'INSTANCED'}
+
+    @classmethod
+    def poll(cls, context):
+        return context.object is not None
+
+    @classmethod
+    def section_title(cls, context):
+        return f"Object: {context.object.name}"
+
+    def draw(self, context):
+        layout = self.layout
+        o = context.object.tz_fbx2
+
+        layout.prop(o, "skip_export")
+        col = layout.column(align=True)
+        col.enabled = not o.skip_export
+        for field in OVERRIDE_FIELDS:
+            split = col.split(factor=0.45, align=True)
+            split.label(text=o.bl_rna.properties[field].name)
+            split.row(align=True).prop(o, field, expand=True)
+        layout.operator("tzutils.fbx2_apply_to_selected", icon='DUPLICATE')
+
+
+class TZUTILS_PT_fbx2_collection(bpy.types.Panel):
+    bl_label = "Collection"
+    bl_idname = "TZUTILS_PT_fbx2_collection"
+    section_icon = 'OUTLINER_COLLECTION'
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = 'TzUtils'
+    # drawn inline by its group, never as a panel of its own
+    bl_options = {'INSTANCED', 'DEFAULT_CLOSED'}
+
+    @classmethod
+    def poll(cls, context):
         lc = context.view_layer.active_layer_collection
-        if lc is not None and lc.collection != scene.collection:
-            box = layout.box()
-            box.label(text=lc.collection.name, icon='OUTLINER_COLLECTION')
-            box.prop(lc.collection.tz_fbx2, "skip_export")
-            row = box.row()
-            row.enabled = s.collections_as_empties and not lc.collection.tz_fbx2.skip_export
-            row.prop(lc.collection.tz_fbx2, "flatten")
+        return lc is not None and lc.collection != context.scene.collection
 
-        kept, skipped = count_export(context)
-        layout.label(text=f"{kept} object(s) out, {skipped} skipped", icon='INFO')
-        layout.label(text="This will save your file before exporting", icon='ERROR')
-        layout.operator("tzutils.fbx2_export", icon='EXPORT')
+    @classmethod
+    def section_title(cls, context):
+        return f"Collection: {context.view_layer.active_layer_collection.collection.name}"
 
+    def draw(self, context):
+        layout = self.layout
+        collection = context.view_layer.active_layer_collection.collection
+        col_settings = collection.tz_fbx2
+        layout.prop(col_settings, "skip_export")
+        row = layout.row()
+        row.enabled = context.scene.tz_fbx2.collections_as_empties and not col_settings.skip_export
+        row.prop(col_settings, "flatten")
 
 @persistent
 def adopt_on_load(dummy):
@@ -541,6 +593,9 @@ classes = (
     TZUTILS_OT_fbx2_preset,
     TZUTILS_OT_fbx2_apply_to_selected,
     TZUTILS_PT_fbx2_export,
+    TZUTILS_PT_fbx2_scene,
+    TZUTILS_PT_fbx2_object,
+    TZUTILS_PT_fbx2_collection,
 )
 
 

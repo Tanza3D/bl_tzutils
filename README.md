@@ -7,7 +7,15 @@ a collection of blender tools i use, you might find these helpful, you might not
 drop the `TzUtils` folder into your blender addons folder and enable it in Preferences > Add-ons.
 every tool is its own module that can be switched on or off under the addon's preferences, and any settings a module has show up underneath it once it's on.
 
+everything lives in the 3d viewport sidebar (N) under the TzUtils tab. if you'd rather keep it open all the time, turn on Show Panel Button In Header in the preferences: a gear button then opens the same panels down the left side of the viewport.
+
 ## modules
+
+### Append To Current Collection
+right-click append for assets that drops them at the origin in the active collection
+
+- asset browser > right-click an asset > Append To Current Collection
+- keeps your selection, and re-applies Asset Visibility's saved hiding on collections
 
 ### Asset Visibility
 remembers which collections are excluded so appended assets can re-apply it
@@ -95,6 +103,13 @@ copy and paste single modifiers between objects
 unwrap that ignores existing seams
 
 - 3d viewport > UV menu (U) in edit mode. this clears the mesh's seams
+
+### Performance
+quick viewport speed controls: subdivisions, fur, child hair amount and texture size
+
+- sidebar > TzUtils > Performance, at the top of the tab
+- Fur On/Off flips every render-enabled particle system at once, pose with it off then check with it on
+- Hide Fur When Posing hides fur on whatever the posed armature deforms, until you leave pose mode
 
 ### Quick Vertex Groups
 set, remove or delete vertex groups by regex

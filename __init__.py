@@ -17,6 +17,7 @@ for name in list(sys.modules):
     if name.startswith(__name__ + "."):
         del sys.modules[name]
 
+from .core import groups
 from .core import registry
 from .core import reload
 from .core import sidebar
@@ -24,10 +25,12 @@ from .core import sidebar
 
 def register():
     reload.register()
+    groups.register()
     registry.register()
     sidebar.register()
 
 def unregister():
     sidebar.unregister()
     registry.unregister()
+    groups.unregister()
     reload.unregister()

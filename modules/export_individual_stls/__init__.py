@@ -157,8 +157,9 @@ class TZUTILS_PT_stl_export(bpy.types.Panel):
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = 'TzUtils'
-    bl_order = 5
-    bl_options = {'DEFAULT_CLOSED'}
+    bl_order = 2
+    # drawn inline by its group, never as a panel of its own
+    bl_options = {'INSTANCED', 'DEFAULT_CLOSED'}
 
     def draw_header(self, context):
         self.layout.label(text="", icon='MESH_DATA')

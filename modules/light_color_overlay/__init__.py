@@ -143,7 +143,9 @@ class TZUTILS_PT_lights(bpy.types.Panel):
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = 'TzUtils'
-    bl_order = 0
+    bl_order = 1
+    # drawn inline by its group, never as a panel of its own
+    bl_options = {'INSTANCED'}
 
     def draw_header(self, context):
         self.layout.label(text="", icon='LIGHT')
@@ -156,10 +158,11 @@ class TZUTILS_PT_lights(bpy.types.Panel):
             layout.label(text="No lights in scene", icon='INFO')
             return
 
+        col = layout.column(align=True)
         for obj in sorted(lights, key=lambda o: o.name):
-            row = layout.row(align=True)
-            row.prop(obj.data, "color", text="")
-            op = row.operator("tzutils.lights_select", text=obj.name, icon='LIGHT_%s' % obj.data.type, emboss=(obj == context.active_object))
+            split = col.split(factor=0.15, align=True)
+            split.prop(obj.data, "color", text="")
+            op = split.operator("tzutils.lights_select", text=obj.name, icon='LIGHT_%s' % obj.data.type, emboss=(obj == context.active_object))
             op.obj_name = obj.name
 
 classes = (

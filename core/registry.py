@@ -5,6 +5,8 @@ import pkgutil
 import bpy
 from bpy.props import BoolProperty, PointerProperty
 
+from . import twins
+
 
 ADDON_ID = __package__.split(".")[0]
 
@@ -86,6 +88,7 @@ def sync_module(mod):
         enable_module(mod)
     else:
         disable_module(mod)
+    twins.sync()
 
 
 def make_toggle(mod):
@@ -100,6 +103,8 @@ def make_toggle(mod):
 
 def draw_prefs(self, context):
     layout = self.layout
+    layout.prop(self, "show_panel_button")
+    layout.separator()
     for mod in modules:
         col = layout.column(align=True)
         header = col.box()
@@ -122,6 +127,11 @@ def draw_prefs(self, context):
 
 def build_prefs():
     fields = {}
+    fields["show_panel_button"] = BoolProperty(
+        name="Show Panel Button In Header",
+        description="add a button to the 3d viewport header that opens tzutils as its own panel down the left side",
+        default=False,
+    )
     for mod in modules:
         fields["enable_" + mod.id] = BoolProperty(
             name=mod.label,
@@ -158,6 +168,7 @@ def register():
 
 def unregister():
     global prefs_class
+    twins.clear()
     for mod in reversed(modules):
         disable_module(mod)
 
